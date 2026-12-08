@@ -1,0 +1,90 @@
+# AGENTS.md
+
+This file is for coding agents that work on Electro Claude. It lists the facts about this project that the code does not show, and the traps that earlier work found. Read `README.md` first for the purpose of the app and its folder layout.
+
+## Commands
+
+| Command                | What it does                                                            |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `bun install`          | Installs the dependencies.                                              |
+| `just dev`             | Builds, starts Electron, and rebuilds when a file in `src/` changes.   |
+| `just typecheck`       | Runs `tsc --noEmit`. Run it before each commit.                         |
+| `just build`           | Bundles `src/` into `dist/` with `scripts/build.ts`.                   |
+| `just dist-linux`      | Makes the AppImage in `release/`.                                       |
+
+There are no unit tests. Test a change in the running app (see "Test in the app").
+
+## Work rules
+
+- Make each change on its own branch and open a pull request against `main`. Do not push to `main`.
+- When a change depends on an open pull request, stack it: make the branch from that pull request's branch and set it as the base.
+- Copilot reviews the pull requests. Reply to each review comment and resolve the thread after the fix is pushed.
+- The interface text is in French. Code, comments, commit messages and pull request text are in English.
+
+## Build traps
+
+- Bun replaces `__dirname` with the path of the source file at build time. In the main process, find files with `app.getAppPath()` (for example `path.join(app.getAppPath(), 'dist/preload/preload.js')`), never with `__dirname`.
+- `just build` deletes `dist/` before it builds. The dev window watches `dist/renderer` to reload, and the deletion stops that watch. `scripts/dev.ts` restarts Electron after a full rebuild, so this is only a problem when you run `just build` beside a running dev window. Reload or restart that window yourself.
+- Bun can block the Electron download script during `bun install`. If `node_modules/electron/dist` is missing, run `bun pm trust electron` or `node node_modules/electron/install.js`.
+- React, react-markdown and the other interface libraries are in `devDependencies` on purpose. The bundle contains them, so electron-builder packages no `node_modules`.
+- The main process deletes `ELECTRON_RUN_AS_NODE` from the environment of the `claude` process. Keep that.
+
+## The Claude CLI protocol
+
+The app starts one `claude` process for each open conversation, in `src/main/claude.ts`:
+
+```sh
+claude -p --input-format stream-json --output-format stream-json --verbose \
+  --include-partial-messages --permission-prompt-tool stdio \
+  --allow-dangerously-skip-permissions --permission-mode <mode> [--model <m>] [--effort <e>] [--resume <session id>]
+```
+
+- Each line on stdin and stdout is one JSON object. The process stays open between turns.
+- A user message is `{"type":"user","message":{"role":"user","content":...}}`. Content is a string, or an array of `image` and `text` blocks.
+- The app sends `{"type":"control_request","request_id":...,"request":{"subtype":"initialize"}}` first. The answer has the models, the slash commands, the account and the current permission mode.
+- Other control requests from the app: `interrupt`, `set_model`, `set_permission_mode`.
+- A permission question arrives as a `control_request` with subtype `can_use_tool`. Answer with `{"type":"control_response","response":{"subtype":"success","request_id":...,"response":{"behavior":"allow","updatedInput":...}}}`, or `"behavior":"deny"` with a `message`. `AskUserQuestion` gets its answers in `updatedInput.answers`.
+- Answer every other control request from the CLI with `"subtype":"error"`. A request without an answer blocks the turn.
+- `stream_event` lines carry the partial text. An event with a `parent_tool_use_id` belongs to a subagent. The app does not show those.
+- The output of a local command, such as `/usage`, comes as an `assistant` message with `"model":"<synthetic>"`. Its text uses line breaks and aligned columns, so the app shows it as preformatted text, not Markdown.
+- A `result` line ends each turn. It has the cost and the duration.
+
+## Permission modes
+
+- In print mode (`-p`), the CLI starts in `default` mode. That mode asks before most commands. The interactive CLI starts in `auto` mode when the model supports it. This difference made the first version of the app ask before every command.
+- The app mode `cli` copies the terminal. `src/main/settings.ts` resolves it: `permissions.defaultMode` from the settings, else `auto` when the model supports it, else `default`.
+- The CLI merges the settings in this order, and a later file wins: `~/.claude/settings.json`, then `<cwd>/.claude/settings.json`, then `<cwd>/.claude/settings.local.json`. `CLAUDE_CONFIG_DIR` replaces `~/.claude`.
+- The effort for each model is in `modelSettings.<model id>.effortLevel`. The default model can come from the `model` setting.
+- Resolve the mode, the model and the effort for the conversation's folder and model, never for the home folder.
+
+## Sessions and transcripts
+
+- The CLI saves each session in `~/.claude/projects/<folder path with / replaced by ->/<session id>.jsonl`. Use the `cwd` field of the records, because the folder name cannot be decoded.
+- `--resume <id>` keeps the same session id and appends to the same file.
+- A session belongs to its folder. The app locks the working folder after the first message.
+- Useful record types: `user`, `assistant`, `system` with subtype `local_command` (the text is in `<local-command-stdout>` tags), `ai-title`, `custom-title`. Skip records with `isSidechain` (subagents) or `isMeta`. A typed slash command is a `user` record with `<command-name>` tags.
+- One assistant message can span several records with the same `message.id`. A `tool_result` is in a later `user` record and points to its `tool_use` by id.
+- The app watches `~/.claude/projects` (`watchHistory`). When the terminal adds messages to a conversation that is open in the app, the app shows them and stops its own idle process, so that the next message resumes the session with the terminal's turns.
+- The app never changes or deletes the transcript files.
+
+## Test in the app
+
+- Start a test instance with its own data folder and debug port, so that it does not touch the real conversations or local storage:
+
+  ```sh
+  ./node_modules/.bin/electron . --user-data-dir=/tmp/electro-test --remote-debugging-port=9223
+  ```
+
+  All instances without `--user-data-dir` share `~/.config/Electro Claude`. Earlier tests wrote a default model and a temporary working folder into the user's real local storage, and a migration had to remove them.
+- Do not restart or reload a window that you did not start. The user can have Claude tasks running in it.
+- Use a temporary folder as the working folder of test conversations. Pick `haiku` in the model menu to make test turns fast.
+- Drive the page through the Chrome DevTools Protocol on the debug port. To type into the message box, set the value with the native setter and send an `input` event, then a `keydown` event for Enter. A plain `value` change does not reach React.
+- To stop a test instance, match its `--user-data-dir`. A `pkill -f` pattern can match the shell that runs it. Write the first letter in brackets, for example `pkill -f "[u]ser-data-dir=/tmp/electro-test"`.
+
+## Release
+
+- `.github/workflows/release.yml` builds Linux, Windows and macOS in parallel when a release is published, and attaches the files to it.
+- The macOS job runs on `macos-26-intel`. The Apple Silicon runners often had no free capacity, and GitHub cancelled the waiting job. electron-builder builds the arm64 app on Intel too.
+- A manual run takes `tag` and `target` inputs. Use it to build one platform again for a release that exists.
+- An AppImage contains its icon, but a Linux file manager does not show it. The icon appears after desktop integration (Gear Lever or AppImageLauncher).
+- Do not use the official Claude logo for the app icon. It is an Anthropic trademark, and the releases are public.
