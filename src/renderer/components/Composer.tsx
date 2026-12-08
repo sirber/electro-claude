@@ -52,7 +52,12 @@ export function Composer({ id }: { id: string }) {
   const matches = useMemo(() => {
     if (!slash) return [];
     const q = slash[1].toLowerCase();
-    return commands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
+    // Exact name first, then names that start with the text, then the other names that contain it.
+    const rank = (name: string) => (name === q ? 0 : name.startsWith(q) ? 1 : 2);
+    return commands
+      .filter((c) => c.name.toLowerCase().includes(q))
+      .sort((a, b) => rank(a.name.toLowerCase()) - rank(b.name.toLowerCase()) || a.name.localeCompare(b.name))
+      .slice(0, 8);
   }, [slash?.[1], commands]);
 
   if (!st) return null;
@@ -95,7 +100,8 @@ export function Composer({ id }: { id: string }) {
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (matches.length && slash && matches[menuIndex] && matches[menuIndex].name !== slash[1]) {
+      const exact = slash && matches.some((c) => c.name === slash[1]);
+      if (matches.length && slash && !exact && matches[menuIndex]) {
         pickCommand(matches[menuIndex]);
         return;
       }

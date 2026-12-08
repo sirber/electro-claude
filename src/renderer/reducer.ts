@@ -183,6 +183,8 @@ export function reduce(s: ConvState, m: any): ConvState {
       const id: string = msg.id ?? uid();
       const known = s.conv.messages.find((x) => x.id === id);
       let conv = ensureAssistant(s.conv, id, false);
+      // The CLI answers local commands (/usage, /cost and others) with a synthetic message.
+      if (msg.model === '<synthetic>') conv = updateMessage(conv, id, (x) => ({ ...x, plain: true }));
       const streamed = known?.streamed ?? false;
       for (const c of msg.content ?? []) {
         if (c.type === 'tool_use' || c.type === 'server_tool_use') {
