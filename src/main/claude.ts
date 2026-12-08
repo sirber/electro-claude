@@ -68,6 +68,8 @@ export interface SessionOptions {
   model?: string;
   effort?: string;
   permissionMode: PermissionMode;
+  /** The mode given to the CLI. It replaces "cli" with a real mode. */
+  launchMode?: string;
   resume?: string;
   ephemeral?: boolean;
 }
@@ -105,7 +107,7 @@ export class ClaudeSession {
       '--include-partial-messages',
       '--permission-prompt-tool', 'stdio',
       '--allow-dangerously-skip-permissions',
-      '--permission-mode', o.permissionMode,
+      '--permission-mode', o.launchMode ?? (o.permissionMode === 'cli' ? 'default' : o.permissionMode),
     ];
     if (o.model && o.model !== 'default') args.push('--model', o.model);
     if (o.effort) args.push('--effort', o.effort);

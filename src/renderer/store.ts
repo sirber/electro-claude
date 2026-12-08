@@ -13,12 +13,12 @@ const api = window.api;
 
 type Settings = { model: string; effort: string; permissionMode: PermissionMode };
 
+/** A new conversation takes the model, effort and permission mode of the CLI settings. */
+const DEFAULTS: Settings = { model: 'default', effort: '', permissionMode: 'cli' };
+const MIGRATED_KEY = 'settings.v2';
+
 function lastSettings(): Settings {
-  try {
-    return { model: 'default', effort: '', permissionMode: 'default', ...JSON.parse(localStorage.getItem('settings') ?? '{}') };
-  } catch {
-    return { model: 'default', effort: '', permissionMode: 'default' };
-  }
+  return { ...DEFAULTS };
 }
 
 class AppStore {
@@ -49,9 +49,13 @@ class AppStore {
     api.onEvent((convId, msg) => this.onEvent(convId, msg));
     api.onHistoryChanged((sessionId, file) => this.onTranscriptChanged(sessionId, file));
     this.metas = await api.listConversations();
+    await this.migrateSettings();
     this.ready = true;
     this.refreshHistory();
-    window.addEventListener('focus', () => this.refreshHistory());
+    window.addEventListener('focus', () => {
+      this.refreshHistory();
+      this.reloadInfo();
+    });
     setInterval(() => this.refreshHistory(), 60000);
     if (this.metas[0]) await this.select(this.metas[0].id);
     else this.newConversation();
@@ -63,6 +67,28 @@ class AppStore {
       if (st.draft && !st.conv.cwd) this.setState(id, { ...st, conv: { ...st.conv, cwd: this.info.home } });
     }
     this.emit();
+  }
+
+  /**
+   * Version 1 started every conversation in "default" mode, which asks before most commands.
+   * Tests of version 1 also left Haiku as the default model and a temporary folder as the
+   * default working folder. Start again from clean defaults, and move the saved conversations
+   * from "default" mode to "cli" mode and from Haiku to the default model.
+   */
+  private async migrateSettings(): Promise<void> {
+    if (localStorage.getItem(MIGRATED_KEY)) return;
+    localStorage.removeItem('settings');
+    localStorage.removeItem('lastCwd');
+    for (const meta of this.metas) {
+      if (meta.permissionMode !== 'default' && meta.model !== 'haiku') continue;
+      const conv = await api.loadConversation(meta.id);
+      if (!conv) continue;
+      if (conv.permissionMode === 'default') conv.permissionMode = 'cli';
+      if (conv.model === 'haiku') conv.model = 'default';
+      await api.saveConversation(conv);
+    }
+    this.metas = await api.listConversations();
+    localStorage.setItem(MIGRATED_KEY, 'done');
   }
 
   async reloadInfo(): Promise<void> {
@@ -282,9 +308,8 @@ class AppStore {
     const st = this.states[id];
     if (!st) return;
     this.setState(id, { ...st, conv: { ...st.conv, ...patch } });
-    const { cwd, ...settings } = patch;
+    const { cwd } = patch;
     if (cwd) localStorage.setItem('lastCwd', cwd);
-    if (Object.keys(settings).length) localStorage.setItem('settings', JSON.stringify({ ...lastSettings(), ...settings }));
     if (st.alive && patch.model) api.setModel(id, patch.model);
     if (st.alive && patch.permissionMode) api.setPermissionMode(id, patch.permissionMode);
     if (!st.draft) this.scheduleSave(id);

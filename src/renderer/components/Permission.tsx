@@ -85,7 +85,7 @@ function PlanCard({ convId, req }: { convId: string; req: PermissionRequest }) {
         <button
           onClick={() => {
             store.respondPermission(convId, req.requestId, { behavior: 'allow', updatedInput: req.input });
-            store.updateSettings(convId, { permissionMode: 'default' });
+            store.updateSettings(convId, { permissionMode: 'cli' });
           }}
         >
           Approuver

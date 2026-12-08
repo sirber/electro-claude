@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ClaudeSession, claudeVersion, probeClaude, resolveClaudePath } from './claude';
 import { listHistory, loadHistory, watchHistory } from './history';
+import { cliDefaults, resolvePermissionMode } from './settings';
 import { Store } from './store';
 import type { AppInfo, Conversation, ImageAttachment, PermissionMode, PermissionResponse, SendPayload } from '../shared/types';
 
@@ -101,7 +102,11 @@ function buildContent(text: string, images: ImageAttachment[]): string | any[] {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('app:info', () => getAppInfo());
+  ipcMain.handle('app:info', async () => {
+    const info = await getAppInfo();
+    // The settings can change while the app runs, so read them on each call.
+    return { ...info, cli: cliDefaults(info.models) };
+  });
 
   ipcMain.handle('store:list', () => store.list());
   ipcMain.handle('store:load', (_e, id: string) => store.load(id));
@@ -130,6 +135,9 @@ function registerIpc(): void {
     if (!bin) throw new Error('Claude CLI introuvable. Installez Claude Code ou définissez la variable CLAUDE_PATH.');
     if (!fs.existsSync(p.cwd)) throw new Error(`Le dossier n'existe pas : ${p.cwd}`);
 
+    const models = (await getAppInfo()).models;
+    const launchMode = resolvePermissionMode(p.permissionMode, p.cwd, p.model, models);
+
     let session = sessions.get(convId);
     if (session && (!session.alive || session.opts.cwd !== p.cwd || (session.opts.effort ?? '') !== p.effort)) {
       sessions.delete(convId);
@@ -140,7 +148,7 @@ function registerIpc(): void {
     if (!session) {
       const s: ClaudeSession = new ClaudeSession(
         bin,
-        { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode, resume: p.sessionId },
+        { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode, launchMode, resume: p.sessionId },
         (msg) => emit(convId, msg),
         (info) => {
           // Ignore the exit of a process that a newer one replaced.
@@ -161,7 +169,8 @@ function registerIpc(): void {
       }
       if (p.permissionMode !== session.opts.permissionMode) {
         session.opts.permissionMode = p.permissionMode;
-        await session.request({ subtype: 'set_permission_mode', mode: p.permissionMode }).catch(() => {});
+        session.opts.launchMode = launchMode;
+        await session.request({ subtype: 'set_permission_mode', mode: launchMode }).catch(() => {});
       }
     }
 
@@ -187,7 +196,8 @@ function registerIpc(): void {
     const s = sessions.get(convId);
     if (!s?.alive) return;
     s.opts.permissionMode = mode;
-    await s.request({ subtype: 'set_permission_mode', mode }).catch(() => {});
+    s.opts.launchMode = resolvePermissionMode(mode, s.opts.cwd, s.opts.model ?? 'default', (await getAppInfo()).models);
+    await s.request({ subtype: 'set_permission_mode', mode: s.opts.launchMode }).catch(() => {});
   });
 
   ipcMain.handle('claude:stop', (_e, convId: string) => {
