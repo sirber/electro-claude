@@ -19,13 +19,18 @@ function emit(convId: string, msg: unknown): void {
   if (win && !win.isDestroyed()) win.webContents.send('claude:event', convId, msg);
 }
 
+/** The release workflow sets the package version from the release tag. A dev build shows "dev". */
+function appVersion(): string {
+  return app.isPackaged ? app.getVersion() : 'dev';
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 760,
     minHeight: 520,
-    title: 'Electro Claude',
+    title: `Electro Claude ${appVersion()}`,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#262624' : '#faf9f5',
     autoHideMenuBar: true,
     icon: path.join(app.getAppPath(), 'build/icon.png'),
@@ -38,6 +43,12 @@ function createWindow(): void {
   });
 
   win.loadFile(path.join(app.getAppPath(), 'dist/renderer/index.html'));
+
+  // The page sets its title (with the number of conversations to see). Add the version to it.
+  win.on('page-title-updated', (event, title) => {
+    event.preventDefault();
+    win?.setTitle(`${title} ${appVersion()}`);
+  });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
