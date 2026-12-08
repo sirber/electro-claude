@@ -1098,3 +1098,12 @@ select.chip {
   height: 10px;
   flex-shrink: 0;
 }
+
+.badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 6px;
+  padding: 1px 6px;
+}

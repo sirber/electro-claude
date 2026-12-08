@@ -90,6 +90,11 @@ export function ChatView({ id }: { id: string }) {
     <main className="main">
       <header className="chat-header">
         <div className="chat-title">{conv.title}</div>
+        {st.external && (
+          <span className="badge" title="Cette session continue dans le terminal. Les nouveaux messages s'affichent ici.">
+            suivi du terminal
+          </span>
+        )}
         <div className="chat-cwd" title={conv.cwd}>
           {conv.cwd}
         </div>

@@ -33,6 +33,12 @@ const api = {
     ipcRenderer.invoke('claude:setPermissionMode', convId, mode),
   stop: (convId: string): Promise<void> => ipcRenderer.invoke('claude:stop', convId),
 
+  onHistoryChanged: (cb: (sessionId: string, file: string) => void): (() => void) => {
+    const handler = (_e: IpcRendererEvent, sessionId: string, file: string) => cb(sessionId, file);
+    ipcRenderer.on('history:changed', handler);
+    return () => ipcRenderer.removeListener('history:changed', handler);
+  },
+
   onEvent: (cb: (convId: string, msg: any) => void): (() => void) => {
     const handler = (_e: IpcRendererEvent, convId: string, msg: any) => cb(convId, msg);
     ipcRenderer.on('claude:event', handler);

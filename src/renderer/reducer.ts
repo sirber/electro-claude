@@ -15,6 +15,8 @@ export interface ConvState {
   alive: boolean;
   turns: number; // user turns sent and not yet finished
   interrupted: boolean;
+  /** True while the terminal continues this session. The app then follows the transcript file. */
+  external?: boolean;
   permissions: PermissionRequest[];
   currentMsgId?: string;
   init?: any;
