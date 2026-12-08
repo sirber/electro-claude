@@ -83,9 +83,12 @@ function PlanCard({ convId, req }: { convId: string; req: PermissionRequest }) {
           Continuer à planifier
         </button>
         <button
-          onClick={() => {
+          onClick={async () => {
             store.respondPermission(convId, req.requestId, { behavior: 'allow', updatedInput: req.input });
-            store.updateSettings(convId, { permissionMode: 'default' });
+            // Go back to the CLI mode to carry out the plan, unless that mode is plan mode itself.
+            const conv = store.states[convId]?.conv;
+            const cli = conv ? await store.cliDefaults(conv.cwd, conv.model).catch(() => null) : null;
+            store.updateSettings(convId, { permissionMode: cli && cli.permissionMode !== 'plan' ? 'cli' : 'default' });
           }}
         >
           Approuver

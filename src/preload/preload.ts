@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type {
   AppInfo,
+  CliDefaults,
   Conversation,
   ConversationMeta,
   HistoryEntry,
@@ -12,6 +13,8 @@ import type {
 
 const api = {
   getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),
+  cliDefaults: (cwd: string, model: string): Promise<CliDefaults> => ipcRenderer.invoke('cli:defaults', cwd, model),
+  setBadgeCount: (count: number): Promise<void> => ipcRenderer.invoke('app:badge', count),
 
   listConversations: (): Promise<ConversationMeta[]> => ipcRenderer.invoke('store:list'),
   loadConversation: (id: string): Promise<Conversation | null> => ipcRenderer.invoke('store:load', id),

@@ -204,8 +204,41 @@ button {
   animation: pulse 1.2s ease-in-out infinite;
 }
 
-.dot.waiting {
+.dot.input {
   background: var(--warn);
+}
+
+/* New messages: a still dot, the title in bold. */
+.dot.unread {
+  animation: none;
+}
+
+.conv.input .conv-name,
+.conv.unread .conv-name {
+  font-weight: 600;
+}
+
+.conv-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conv-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  border-radius: 5px;
+  padding: 0 5px;
+  margin-right: 6px;
+}
+
+.conv-tag.input {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+.conv-tag.unread {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 @keyframes pulse {

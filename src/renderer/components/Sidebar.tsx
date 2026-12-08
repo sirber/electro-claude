@@ -1,6 +1,23 @@
 import { useMemo, useState } from 'react';
 import type { ConversationMeta, HistoryEntry } from '../../shared/types';
+import type { ConvState } from '../reducer';
 import { store, useApp } from '../store';
+
+/** What a conversation needs from you. "input": it waits for an answer. "unread": it has new messages. */
+type Status = { kind: 'input' | 'unread' | 'running'; label: string };
+
+const ORDER = { input: 0, unread: 1, running: 2 };
+
+export function statusOf(st: ConvState | undefined, unread: boolean): Status | null {
+  if (st?.permissions.length) {
+    const tools = st.permissions.map((p) => p.toolName);
+    const label = tools.includes('AskUserQuestion') ? 'Question' : tools.includes('ExitPlanMode') ? 'Plan' : 'Permission';
+    return { kind: 'input', label };
+  }
+  if (unread) return { kind: 'unread', label: 'Nouveau' };
+  if (st && st.turns > 0) return { kind: 'running', label: 'En cours' };
+  return null;
+}
 
 function basename(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -41,6 +58,7 @@ export function Sidebar() {
   const states = useApp((s) => s.states);
   const activeId = useApp((s) => s.activeId);
   const info = useApp((s) => s.info);
+  const unread = useApp((s) => s.unread);
   const [query, setQuery] = useState('');
   const [hidden, setHidden] = useState(hiddenSessions);
   const [opening, setOpening] = useState('');
@@ -95,7 +113,48 @@ export function Sidebar() {
     if (item.meta) store.deleteConversation(item.meta.id);
   };
 
+  // Conversations that need you go to the top, in the "À voir" section.
+  const statuses = new Map(items.map((i) => [i.key, i.meta ? statusOf(states[i.meta.id], !!unread[i.meta.id]) : null]));
+  const attention = items
+    .filter((i) => statuses.get(i.key))
+    .sort((a, b) => ORDER[statuses.get(a.key)!.kind] - ORDER[statuses.get(b.key)!.kind] || b.updatedAt - a.updatedAt);
+  const others = items.filter((i) => !statuses.get(i.key));
+
   let lastGroup = '';
+
+  const row = (item: Item, header: string | null) => {
+    const status = statuses.get(item.key);
+    return (
+      <div key={item.key}>
+        {header && <div className="section-label">{header}</div>}
+        <div
+          className={`conv${item.meta && item.meta.id === activeId ? ' active' : ''}${status ? ` ${status.kind}` : ''}`}
+          onClick={() => open(item)}
+          title={item.entry?.firstPrompt}
+        >
+          <div className="conv-title">
+            {status && <span className={`dot ${status.kind}`} />}
+            {opening === item.key && <span className="spinner" />}
+            <span className="conv-name">{item.title}</span>
+          </div>
+          <div className="conv-sub">
+            {status && status.kind !== 'running' && <span className={`conv-tag ${status.kind}`}>{status.label}</span>}
+            {basename(item.cwd)}
+          </div>
+          <button
+            className="conv-del"
+            title="Retirer de la liste"
+            onClick={(e) => {
+              e.stopPropagation();
+              remove(item);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <aside className="sidebar">
@@ -110,36 +169,12 @@ export function Sidebar() {
       </div>
       <nav className="conv-list">
         {items.length === 0 && <div className="side-empty">{query ? 'Aucun résultat.' : 'Aucune conversation.'}</div>}
-        {items.map((item) => {
-          const st = item.meta ? states[item.meta.id] : undefined;
-          const busy = (st?.turns ?? 0) > 0;
-          const waiting = (st?.permissions.length ?? 0) > 0;
+        {attention.map((item, i) => row(item, i === 0 ? 'À voir' : null))}
+        {others.map((item) => {
           const group = dayGroup(item.updatedAt);
-          const header = group !== lastGroup ? <div className="section-label">{group}</div> : null;
+          const header = group !== lastGroup ? group : null;
           lastGroup = group;
-          return (
-            <div key={item.key}>
-              {header}
-              <div className={`conv${item.meta && item.meta.id === activeId ? ' active' : ''}`} onClick={() => open(item)} title={item.entry?.firstPrompt}>
-                <div className="conv-title">
-                  {(busy || waiting) && <span className={`dot${waiting ? ' waiting' : ''}`} />}
-                  {opening === item.key && <span className="spinner" />}
-                  {item.title}
-                </div>
-                <div className="conv-sub">{basename(item.cwd)}</div>
-                <button
-                  className="conv-del"
-                  title="Retirer de la liste"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove(item);
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-          );
+          return row(item, header);
         })}
       </nav>
       <div className="sidebar-foot">

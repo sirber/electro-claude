@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Api } from '../preload/preload';
-import type { AppInfo, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse } from '../shared/types';
+import type { AppInfo, CliDefaults, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse } from '../shared/types';
 import { newMessage, reduce, uid, type ConvState } from './reducer';
 
 declare global {
@@ -11,14 +11,23 @@ declare global {
 
 const api = window.api;
 
+function loadUnread(): Record<string, true> {
+  try {
+    const ids: string[] = JSON.parse(localStorage.getItem('unread') ?? '[]');
+    return Object.fromEntries(ids.map((id) => [id, true as const]));
+  } catch {
+    return {};
+  }
+}
+
 type Settings = { model: string; effort: string; permissionMode: PermissionMode };
 
+/** A new conversation takes the model, effort and permission mode of the CLI settings. */
+const DEFAULTS: Settings = { model: 'default', effort: '', permissionMode: 'cli' };
+const MIGRATED_KEY = 'settings.v2';
+
 function lastSettings(): Settings {
-  try {
-    return { model: 'default', effort: '', permissionMode: 'default', ...JSON.parse(localStorage.getItem('settings') ?? '{}') };
-  } catch {
-    return { model: 'default', effort: '', permissionMode: 'default' };
-  }
+  return { ...DEFAULTS };
 }
 
 class AppStore {
@@ -26,6 +35,8 @@ class AppStore {
   states: Record<string, ConvState> = {};
   activeId: string | null = null;
   history: HistoryEntry[] = [];
+  /** Conversations with new messages that you did not see: a turn ended, or the terminal added messages. */
+  unread: Record<string, true> = loadUnread();
   info: AppInfo | null = null;
   ready = false;
 
@@ -49,9 +60,13 @@ class AppStore {
     api.onEvent((convId, msg) => this.onEvent(convId, msg));
     api.onHistoryChanged((sessionId, file) => this.onTranscriptChanged(sessionId, file));
     this.metas = await api.listConversations();
+    await this.migrateSettings();
     this.ready = true;
     this.refreshHistory();
-    window.addEventListener('focus', () => this.refreshHistory());
+    window.addEventListener('focus', () => {
+      this.refreshHistory();
+      if (this.activeId) this.markSeen(this.activeId);
+    });
     setInterval(() => this.refreshHistory(), 60000);
     if (this.metas[0]) await this.select(this.metas[0].id);
     else this.newConversation();
@@ -63,6 +78,28 @@ class AppStore {
       if (st.draft && !st.conv.cwd) this.setState(id, { ...st, conv: { ...st.conv, cwd: this.info.home } });
     }
     this.emit();
+  }
+
+  /**
+   * Version 1 started every conversation in "default" mode, which asks before most commands.
+   * Tests of version 1 also left Haiku as the default model and a temporary folder as the
+   * default working folder. Start again from clean defaults, and move the saved conversations
+   * from "default" mode to "cli" mode and from Haiku to the default model.
+   */
+  private async migrateSettings(): Promise<void> {
+    if (localStorage.getItem(MIGRATED_KEY)) return;
+    localStorage.removeItem('settings');
+    localStorage.removeItem('lastCwd');
+    for (const meta of this.metas) {
+      if (meta.permissionMode !== 'default' && meta.model !== 'haiku') continue;
+      const conv = await api.loadConversation(meta.id);
+      if (!conv) continue;
+      if (conv.permissionMode === 'default') conv.permissionMode = 'cli';
+      if (conv.model === 'haiku') conv.model = 'default';
+      await api.saveConversation(conv);
+    }
+    this.metas = await api.listConversations();
+    localStorage.setItem(MIGRATED_KEY, 'done');
   }
 
   async reloadInfo(): Promise<void> {
@@ -80,6 +117,26 @@ class AppStore {
       this.scheduleSave(convId);
     }
     if (msg.type === 'result') setTimeout(() => this.refreshHistory(), 800);
+    if (msg.type === 'result' || (msg.type === '_exit' && !msg.expected)) this.markChanged(convId);
+    this.emit();
+  }
+
+  private setUnread(next: Record<string, true>): void {
+    this.unread = next;
+    localStorage.setItem('unread', JSON.stringify(Object.keys(next)));
+  }
+
+  /** New messages arrived. They count as unread unless the conversation is on screen. */
+  private markChanged(id: string): void {
+    if (id === this.activeId && document.hasFocus()) return;
+    if (this.unread[id]) return;
+    this.setUnread({ ...this.unread, [id]: true });
+  }
+
+  private markSeen(id: string): void {
+    if (!this.unread[id]) return;
+    const { [id]: _seen, ...rest } = this.unread;
+    this.setUnread(rest);
     this.emit();
   }
 
@@ -149,6 +206,7 @@ class AppStore {
       permissions: [],
       conv: { ...cur.conv, messages: loaded.messages },
     });
+    this.markChanged(id);
     this.scheduleSave(id);
     this.emit();
   }
@@ -193,6 +251,7 @@ class AppStore {
     this.metas = [meta, ...this.metas.filter((m) => m.id !== id)];
     await api.saveConversation(conv);
     this.activeId = id;
+    this.markSeen(id);
     this.emit();
   }
 
@@ -226,6 +285,7 @@ class AppStore {
       this.setState(id, { conv, draft: false, alive: false, turns: 0, interrupted: false, permissions: [] });
     }
     this.activeId = id;
+    this.markSeen(id);
     this.emit();
   }
 
@@ -282,9 +342,8 @@ class AppStore {
     const st = this.states[id];
     if (!st) return;
     this.setState(id, { ...st, conv: { ...st.conv, ...patch } });
-    const { cwd, ...settings } = patch;
+    const { cwd } = patch;
     if (cwd) localStorage.setItem('lastCwd', cwd);
-    if (Object.keys(settings).length) localStorage.setItem('settings', JSON.stringify({ ...lastSettings(), ...settings }));
     if (st.alive && patch.model) api.setModel(id, patch.model);
     if (st.alive && patch.permissionMode) api.setPermissionMode(id, patch.permissionMode);
     if (!st.draft) this.scheduleSave(id);
@@ -296,12 +355,21 @@ class AppStore {
     const { [id]: _gone, ...rest } = this.states;
     this.states = rest;
     this.metas = this.metas.filter((m) => m.id !== id);
+    if (this.unread[id]) {
+      const { [id]: _gone2, ...others } = this.unread;
+      this.setUnread(others);
+    }
     if (this.activeId === id) {
       this.activeId = null;
       if (this.metas[0]) await this.select(this.metas[0].id);
       else this.newConversation();
     }
     this.emit();
+  }
+
+  /** The model, effort and permission mode that the CLI uses for this folder and model. */
+  cliDefaults(cwd: string, model: string): Promise<CliDefaults> {
+    return api.cliDefaults(cwd, model);
   }
 
   pickDirectory(defaultPath?: string): Promise<string | null> {

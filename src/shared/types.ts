@@ -1,4 +1,5 @@
-export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions';
+/** "cli" follows the Claude Code settings: permissions.defaultMode, else auto mode when the model supports it. */
+export type PermissionMode = 'cli' | 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions';
 
 export type Block =
   | { type: 'text'; text: string; i?: number }
@@ -63,6 +64,8 @@ export interface ModelInfo {
   displayName: string;
   description?: string;
   supportedEffortLevels?: string[];
+  supportsAutoMode?: boolean;
+  resolvedModel?: string;
 }
 
 export interface CommandInfo {
@@ -80,6 +83,16 @@ export interface AppInfo {
   commands: CommandInfo[];
   account?: { email?: string; organization?: string; subscriptionType?: string };
   error?: string;
+}
+
+export interface CliDefaults {
+  /** The `model` setting that applies in the folder, if any. Without it, the CLI uses its default model. */
+  model?: string;
+  /** The effort for each model id, from `modelSettings`, else from `effortLevel`. */
+  effortByModel: Record<string, string>;
+  effortLevel?: string;
+  /** The mode that "cli" gives for this folder and model. */
+  permissionMode: string;
 }
 
 export interface PermissionResponse {

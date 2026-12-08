@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
-import type { CommandInfo, ImageAttachment, PermissionMode } from '../../shared/types';
+import type { CliDefaults, CommandInfo, ImageAttachment, ModelInfo, PermissionMode } from '../../shared/types';
 import { store, useApp } from '../store';
 
 const MODES: { value: PermissionMode; label: string }[] = [
+  { value: 'cli', label: 'Comme le CLI' },
   { value: 'default', label: 'Demander la permission' },
   { value: 'acceptEdits', label: 'Accepter les modifications' },
   { value: 'plan', label: 'Mode plan' },
@@ -34,7 +35,28 @@ export function Composer({ id }: { id: string }) {
   const [text, setText] = useState('');
   const [images, setImages] = useState<ImageAttachment[]>([]);
   const [menuIndex, setMenuIndex] = useState(0);
+  const [cli, setCli] = useState<CliDefaults | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
+
+  // What the CLI uses for this conversation's folder and model. Read again when the window gets the focus,
+  // because the settings files can change.
+  const cwd = st?.conv.cwd ?? '';
+  const chosenModel = st?.conv.model ?? 'default';
+  useEffect(() => {
+    if (!cwd) return;
+    let live = true;
+    const load = () =>
+      store.cliDefaults(cwd, chosenModel).then(
+        (d) => live && setCli(d),
+        () => {},
+      );
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', load);
+    };
+  }, [cwd, chosenModel, info?.models]);
 
   useEffect(() => {
     ta.current?.focus();
@@ -63,9 +85,22 @@ export function Composer({ id }: { id: string }) {
   if (!st) return null;
   const c = st.conv;
   const busy = st.turns > 0;
-  const models = info?.models?.length ? info.models : [{ value: 'default', displayName: 'Par défaut' }];
+  const models: ModelInfo[] = info?.models?.length ? info.models : [{ value: 'default', displayName: 'Par défaut' }];
   const model = models.find((m) => m.value === c.model);
   const efforts = model?.supportedEffortLevels ? ['', ...model.supportedEffortLevels] : EFFORTS;
+
+  // Labels for the "same as the CLI" choices show the value that the CLI uses.
+  const cliModel = cli?.model
+    ? (models.find((m) => m.value === cli.model) ?? models.find((m) => m.resolvedModel === cli.model))
+    : models.find((m) => m.value === 'default');
+  const cliModelName =
+    (cliModel && models.find((m) => m.value !== 'default' && m.resolvedModel === cliModel.resolvedModel)?.displayName) ??
+    cliModel?.displayName ??
+    cli?.model;
+  const runModel = c.model === 'default' ? cliModel : model;
+  const cliEffort = (runModel?.resolvedModel && cli?.effortByModel[runModel.resolvedModel]) || cli?.effortLevel || 'auto';
+  const modelLabel = (m: ModelInfo) => (m.value === 'default' ? `Modèle du CLI${cliModelName ? ` (${cliModelName})` : ''}` : m.displayName);
+  const modeLabel = (m: (typeof MODES)[number]) => (m.value === 'cli' && cli ? `${m.label} (${cli.permissionMode})` : m.label);
 
   const submit = () => {
     if (!text.trim() && !images.length) return;
@@ -185,21 +220,21 @@ export function Composer({ id }: { id: string }) {
         >
           {MODES.map((m) => (
             <option key={m.value} value={m.value}>
-              {m.label}
+              {modeLabel(m)}
             </option>
           ))}
         </select>
         <select className="chip" value={c.effort} onChange={(e) => store.updateSettings(id, { effort: e.target.value })} title="Effort">
           {efforts.map((e) => (
             <option key={e} value={e}>
-              {e ? `Effort : ${e}` : 'Effort : auto'}
+              {e ? `Effort : ${e}` : `Effort du CLI (${cliEffort})`}
             </option>
           ))}
         </select>
         <select className="chip" value={c.model} onChange={(e) => store.updateSettings(id, { model: e.target.value })} title={model?.description}>
           {models.map((m) => (
             <option key={m.value} value={m.value}>
-              {m.displayName}
+              {modelLabel(m)}
             </option>
           ))}
         </select>
