@@ -101,7 +101,6 @@ export function Composer({ id }: { id: string }) {
   const efforts = runModel?.supportedEffortLevels ?? EFFORTS.filter((e) => e);
   const cliEffort = (runModel?.resolvedModel && cli?.effortByModel[runModel.resolvedModel]) || cli?.effortLevel || '';
   const effortOptions = cliEffort && !efforts.includes(cliEffort) ? [cliEffort, ...efforts] : efforts;
-  // Without an effort setting, the CLI picks the effort itself.
   const shownEffort = c.effort || cliEffort;
 
   const cliMode = cli?.permissionMode;
@@ -229,14 +228,6 @@ export function Composer({ id }: { id: string }) {
             </option>
           ))}
         </select>
-        <select className="chip" value={shownEffort} onChange={(e) => store.updateSettings(id, { effort: e.target.value === cliEffort ? '' : e.target.value })} title="Effort">
-          {!shownEffort && <option value="">Effort : auto</option>}
-          {effortOptions.map((e) => (
-            <option key={e} value={e}>
-              Effort : {e}
-            </option>
-          ))}
-        </select>
         <select
           className="chip"
           value={shownModel}
@@ -249,6 +240,16 @@ export function Composer({ id }: { id: string }) {
             </option>
           ))}
         </select>
+        {/* Without an effort setting or choice, the CLI picks the effort and does not tell which, so the menu is hidden. */}
+        {shownEffort && (
+          <select className="chip" value={shownEffort} onChange={(e) => store.updateSettings(id, { effort: e.target.value === cliEffort ? '' : e.target.value })} title="Effort">
+            {effortOptions.map((e) => (
+              <option key={e} value={e}>
+                Effort : {e}
+              </option>
+            ))}
+          </select>
+        )}
         {busy && !text.trim() ? (
           <button className="send stop" onClick={() => store.interrupt(id)} title="Arrêter (Échap)">
             ■
