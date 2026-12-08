@@ -11,6 +11,15 @@ declare global {
 
 const api = window.api;
 
+function loadUnread(): Record<string, true> {
+  try {
+    const ids: string[] = JSON.parse(localStorage.getItem('unread') ?? '[]');
+    return Object.fromEntries(ids.map((id) => [id, true as const]));
+  } catch {
+    return {};
+  }
+}
+
 type Settings = { model: string; effort: string; permissionMode: PermissionMode };
 
 /** A new conversation takes the model, effort and permission mode of the CLI settings. */
@@ -26,6 +35,8 @@ class AppStore {
   states: Record<string, ConvState> = {};
   activeId: string | null = null;
   history: HistoryEntry[] = [];
+  /** Conversations with new messages that you did not see: a turn ended, or the terminal added messages. */
+  unread: Record<string, true> = loadUnread();
   info: AppInfo | null = null;
   ready = false;
 
@@ -52,7 +63,10 @@ class AppStore {
     await this.migrateSettings();
     this.ready = true;
     this.refreshHistory();
-    window.addEventListener('focus', () => this.refreshHistory());
+    window.addEventListener('focus', () => {
+      this.refreshHistory();
+      if (this.activeId) this.markSeen(this.activeId);
+    });
     setInterval(() => this.refreshHistory(), 60000);
     if (this.metas[0]) await this.select(this.metas[0].id);
     else this.newConversation();
@@ -103,6 +117,26 @@ class AppStore {
       this.scheduleSave(convId);
     }
     if (msg.type === 'result') setTimeout(() => this.refreshHistory(), 800);
+    if (msg.type === 'result' || (msg.type === '_exit' && !msg.expected)) this.markChanged(convId);
+    this.emit();
+  }
+
+  private setUnread(next: Record<string, true>): void {
+    this.unread = next;
+    localStorage.setItem('unread', JSON.stringify(Object.keys(next)));
+  }
+
+  /** New messages arrived. They count as unread unless the conversation is on screen. */
+  private markChanged(id: string): void {
+    if (id === this.activeId && document.hasFocus()) return;
+    if (this.unread[id]) return;
+    this.setUnread({ ...this.unread, [id]: true });
+  }
+
+  private markSeen(id: string): void {
+    if (!this.unread[id]) return;
+    const { [id]: _seen, ...rest } = this.unread;
+    this.setUnread(rest);
     this.emit();
   }
 
@@ -172,6 +206,7 @@ class AppStore {
       permissions: [],
       conv: { ...cur.conv, messages: loaded.messages },
     });
+    this.markChanged(id);
     this.scheduleSave(id);
     this.emit();
   }
@@ -216,6 +251,7 @@ class AppStore {
     this.metas = [meta, ...this.metas.filter((m) => m.id !== id)];
     await api.saveConversation(conv);
     this.activeId = id;
+    this.markSeen(id);
     this.emit();
   }
 
@@ -249,6 +285,7 @@ class AppStore {
       this.setState(id, { conv, draft: false, alive: false, turns: 0, interrupted: false, permissions: [] });
     }
     this.activeId = id;
+    this.markSeen(id);
     this.emit();
   }
 
@@ -318,6 +355,10 @@ class AppStore {
     const { [id]: _gone, ...rest } = this.states;
     this.states = rest;
     this.metas = this.metas.filter((m) => m.id !== id);
+    if (this.unread[id]) {
+      const { [id]: _gone2, ...others } = this.unread;
+      this.setUnread(others);
+    }
     if (this.activeId === id) {
       this.activeId = null;
       if (this.metas[0]) await this.select(this.metas[0].id);

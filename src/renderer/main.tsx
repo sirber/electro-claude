@@ -7,6 +7,15 @@ import './styles.css';
 
 function App() {
   const activeId = useApp((s) => s.activeId);
+  // Conversations that wait for you or have new messages.
+  const attention = useApp(
+    (s) => Object.values(s.states).filter((st) => st.permissions.length > 0).length + Object.keys(s.unread).filter((id) => !s.states[id]?.permissions.length).length,
+  );
+
+  useEffect(() => {
+    document.title = attention ? `(${attention}) Electro Claude` : 'Electro Claude';
+    window.api.setBadgeCount(attention);
+  }, [attention]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

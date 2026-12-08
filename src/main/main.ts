@@ -102,6 +102,11 @@ function buildContent(text: string, images: ImageAttachment[]): string | any[] {
 }
 
 function registerIpc(): void {
+  ipcMain.handle('app:badge', (_e, count: number) => {
+    // Shown on the dock icon on macOS and in some Linux launchers. Elsewhere it does nothing.
+    app.setBadgeCount(Math.max(0, Math.floor(Number(count) || 0)));
+  });
+
   ipcMain.handle('app:info', () => getAppInfo());
 
   // The settings can change while the app runs, so they are read again on each call.
