@@ -121,6 +121,15 @@ function resultText(content: any): string {
   return content == null ? '' : JSON.stringify(content, null, 2);
 }
 
+/** The text of a local command record, without its <local-command-stdout> or <local-command-stderr> tags. */
+function localCommandOutput(content: string): string {
+  const parts = [...content.matchAll(/<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>/g)];
+  return parts
+    .map((p) => p[1])
+    .join('\n')
+    .trim();
+}
+
 /** Convert a session transcript into the messages that the app shows. */
 export function loadHistory(file: string): { messages: UiMessage[]; cwd: string; title: string } | null {
   const root = path.resolve(projectsDir());
@@ -194,12 +203,18 @@ export function loadHistory(file: string): { messages: UiMessage[]; cwd: string;
       continue;
     }
 
+    if (rec.type === 'system' && rec.subtype === 'local_command' && typeof rec.content === 'string') {
+      const out = localCommandOutput(rec.content);
+      if (out) messages.push({ id: rec.uuid, role: 'assistant', blocks: [{ type: 'text', text: out }], ts, plain: true });
+      continue;
+    }
+
     if (rec.type === 'assistant') {
       const msg = rec.message ?? {};
       const id: string = msg.id ?? rec.uuid;
       let target = messages[messages.length - 1];
       if (!target || target.role !== 'assistant' || target.id !== id) {
-        target = { id, role: 'assistant', blocks: [], ts };
+        target = { id, role: 'assistant', blocks: [], ts, plain: msg.model === '<synthetic>' || undefined };
         messages.push(target);
       }
       for (const c of msg.content ?? []) {
