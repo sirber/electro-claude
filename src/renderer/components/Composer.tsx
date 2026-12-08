@@ -3,7 +3,6 @@ import type { CliDefaults, CommandInfo, ImageAttachment, ModelInfo, PermissionMo
 import { store, useApp } from '../store';
 
 const MODES: { value: PermissionMode; label: string }[] = [
-  { value: 'cli', label: 'Défaut du CLI' },
   { value: 'default', label: 'Demander la permission' },
   { value: 'acceptEdits', label: 'Accepter les modifications' },
   { value: 'plan', label: 'Mode plan' },
@@ -86,23 +85,27 @@ export function Composer({ id }: { id: string }) {
   const c = st.conv;
   const busy = st.turns > 0;
   const models: ModelInfo[] = info?.models?.length ? info.models : [{ value: 'default', displayName: 'Par défaut' }];
-  const model = models.find((m) => m.value === c.model);
-  const efforts = model?.supportedEffortLevels ? ['', ...model.supportedEffortLevels] : EFFORTS;
+  const others = models.filter((m) => m.value !== 'default');
 
-  // Labels for the "same as the CLI" choices show the value that the CLI uses.
-  const cliModel = cli?.model
+  // The conversation keeps "default", "" and "cli" to follow the CLI. The menus show the value
+  // that the CLI uses instead, and picking that value goes back to following the CLI.
+  const cliTarget = cli?.model
     ? (models.find((m) => m.value === cli.model) ?? models.find((m) => m.resolvedModel === cli.model))
     : models.find((m) => m.value === 'default');
-  const cliModelName =
-    (cliModel && models.find((m) => m.value !== 'default' && m.resolvedModel === cliModel.resolvedModel)?.displayName) ??
-    cliModel?.displayName ??
-    cli?.model;
-  const runModel = c.model === 'default' ? cliModel : model;
-  const cliEffort = (runModel?.resolvedModel && cli?.effortByModel[runModel.resolvedModel]) || cli?.effortLevel || 'auto';
-  // The CLI default shows only the value it resolves to. In the open menu, a group heading marks it.
-  const cliModeLabel = (cli && MODES.find((m) => m.value === cli.permissionMode)?.label) ?? cli?.permissionMode ?? 'Défaut du CLI';
-  const cliModelLabel = cliModelName ?? 'Défaut du CLI';
-  const cliEffortLabel = `Effort : ${cliEffort}`;
+  const cliModel = cliTarget?.value === 'default' ? others.find((m) => m.resolvedModel === cliTarget.resolvedModel) : cliTarget;
+  // Without a match in the list (models not loaded yet, or an unknown setting), keep "default" as an option.
+  const modelOptions = cliModel ? others : [{ value: 'default', displayName: cliTarget?.displayName ?? cli?.model ?? 'default' }, ...others];
+  const shownModel = c.model === 'default' ? (cliModel?.value ?? 'default') : c.model;
+  const runModel = models.find((m) => m.value === shownModel);
+
+  const efforts = runModel?.supportedEffortLevels ?? EFFORTS.filter((e) => e);
+  const cliEffort = (runModel?.resolvedModel && cli?.effortByModel[runModel.resolvedModel]) || cli?.effortLevel || '';
+  const effortOptions = cliEffort && !efforts.includes(cliEffort) ? [cliEffort, ...efforts] : efforts;
+  // Without an effort setting, the CLI picks the effort itself.
+  const shownEffort = c.effort || cliEffort;
+
+  const cliMode = cli?.permissionMode;
+  const shownMode = c.permissionMode === 'cli' ? (cliMode ?? 'cli') : c.permissionMode;
 
   const submit = () => {
     if (!text.trim() && !images.length) return;
@@ -216,48 +219,35 @@ export function Composer({ id }: { id: string }) {
         <div className="spacer" />
         <select
           className="chip"
-          value={c.permissionMode}
-          onChange={(e) => store.updateSettings(id, { permissionMode: e.target.value as PermissionMode })}
-          title={c.permissionMode === 'cli' ? 'Mode de permission : défaut du CLI' : 'Mode de permission'}
+          value={shownMode}
+          onChange={(e) => store.updateSettings(id, { permissionMode: (e.target.value === cliMode ? 'cli' : e.target.value) as PermissionMode })}
+          title="Mode de permission"
         >
-          <optgroup label="Défaut du CLI">
-            <option value="cli">{cliModeLabel}</option>
-          </optgroup>
-          <optgroup label="Autres">
-            {MODES.filter((m) => m.value !== 'cli').map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </optgroup>
+          {MODES.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
         </select>
-        <select className="chip" value={c.effort} onChange={(e) => store.updateSettings(id, { effort: e.target.value })} title={c.effort ? 'Effort' : 'Effort : défaut du CLI'}>
-          <optgroup label="Défaut du CLI">
-            <option value="">{cliEffortLabel}</option>
-          </optgroup>
-          <optgroup label="Autres">
-            {efforts
-              .filter((e) => e)
-              .map((e) => (
-                <option key={e} value={e}>
-                  Effort : {e}
-                </option>
-              ))}
-          </optgroup>
+        <select className="chip" value={shownEffort} onChange={(e) => store.updateSettings(id, { effort: e.target.value === cliEffort ? '' : e.target.value })} title="Effort">
+          {!shownEffort && <option value="">Effort : auto</option>}
+          {effortOptions.map((e) => (
+            <option key={e} value={e}>
+              Effort : {e}
+            </option>
+          ))}
         </select>
-        <select className="chip" value={c.model} onChange={(e) => store.updateSettings(id, { model: e.target.value })} title={c.model === 'default' ? 'Modèle : défaut du CLI' : model?.description}>
-          <optgroup label="Défaut du CLI">
-            <option value="default">{cliModelLabel}</option>
-          </optgroup>
-          <optgroup label="Autres">
-            {models
-              .filter((m) => m.value !== 'default')
-              .map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.displayName}
-                </option>
-              ))}
-          </optgroup>
+        <select
+          className="chip"
+          value={shownModel}
+          onChange={(e) => store.updateSettings(id, { model: e.target.value === cliModel?.value ? 'default' : e.target.value })}
+          title={runModel?.description}
+        >
+          {modelOptions.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.displayName}
+            </option>
+          ))}
         </select>
         {busy && !text.trim() ? (
           <button className="send stop" onClick={() => store.interrupt(id)} title="Arrêter (Échap)">
