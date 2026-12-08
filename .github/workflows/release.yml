@@ -106,7 +106,6 @@ jobs:
             release/*.AppImage
             release/*.exe
             release/*.dmg
-            release/*.zip
           if-no-files-found: error
 
       - name: Attach the files to the release
@@ -115,5 +114,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(release/*.AppImage release/*.exe release/*.dmg release/*.zip)
+          files=(release/*.AppImage release/*.exe release/*.dmg)
           gh release upload "$TAG" "${files[@]}" --clobber

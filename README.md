@@ -38,7 +38,7 @@ If Bun blocks the Electron download during `bun install`, run `bun pm trust elec
 | ----------------- | ----------------------------------- | -------------------- |
 | `just dist-linux` | One `.AppImage` file                | Linux                |
 | `just dist-win`   | One portable `.exe` file            | Windows, or Linux with Wine |
-| `just dist-mac`   | `.dmg` and `.zip` for arm64 and x64 | macOS only           |
+| `just dist-mac`   | `.dmg` for arm64 and x64            | macOS only           |
 | `just dist`       | The targets of the current system   | Any                  |
 
 The binaries are not signed. On macOS, right-click the app and select Open the first time.

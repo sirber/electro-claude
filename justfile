@@ -35,7 +35,7 @@ dist-linux: build
 dist-win: build
     {{builder}} --win
 
-# macOS: .dmg and .zip files in release/ (runs on macOS only)
+# macOS: .dmg files for arm64 and x64 in release/ (runs on macOS only)
 dist-mac: build
     {{builder}} --mac
 
