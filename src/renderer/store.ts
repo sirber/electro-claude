@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Api } from '../preload/preload';
-import type { AppInfo, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse } from '../shared/types';
+import type { AppInfo, CliDefaults, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse } from '../shared/types';
 import { newMessage, reduce, uid, type ConvState } from './reducer';
 
 declare global {
@@ -52,10 +52,7 @@ class AppStore {
     await this.migrateSettings();
     this.ready = true;
     this.refreshHistory();
-    window.addEventListener('focus', () => {
-      this.refreshHistory();
-      this.reloadInfo();
-    });
+    window.addEventListener('focus', () => this.refreshHistory());
     setInterval(() => this.refreshHistory(), 60000);
     if (this.metas[0]) await this.select(this.metas[0].id);
     else this.newConversation();
@@ -327,6 +324,11 @@ class AppStore {
       else this.newConversation();
     }
     this.emit();
+  }
+
+  /** The model, effort and permission mode that the CLI uses for this folder and model. */
+  cliDefaults(cwd: string, model: string): Promise<CliDefaults> {
+    return api.cliDefaults(cwd, model);
   }
 
   pickDirectory(defaultPath?: string): Promise<string | null> {

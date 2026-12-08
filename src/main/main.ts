@@ -102,11 +102,12 @@ function buildContent(text: string, images: ImageAttachment[]): string | any[] {
 }
 
 function registerIpc(): void {
-  ipcMain.handle('app:info', async () => {
-    const info = await getAppInfo();
-    // The settings can change while the app runs, so read them on each call.
-    return { ...info, cli: cliDefaults(info.models) };
-  });
+  ipcMain.handle('app:info', () => getAppInfo());
+
+  // The settings can change while the app runs, so they are read again on each call.
+  ipcMain.handle('cli:defaults', async (_e, cwd: string, model: string) =>
+    cliDefaults((await getAppInfo()).models, cwd || os.homedir(), model || 'default'),
+  );
 
   ipcMain.handle('store:list', () => store.list());
   ipcMain.handle('store:load', (_e, id: string) => store.load(id));
@@ -167,7 +168,8 @@ function registerIpc(): void {
         session.opts.model = p.model;
         await session.request({ subtype: 'set_model', model: p.model === 'default' ? undefined : p.model }).catch(() => {});
       }
-      if (p.permissionMode !== session.opts.permissionMode) {
+      // With "cli", the mode name stays the same when the settings change, so compare the resolved mode too.
+      if (p.permissionMode !== session.opts.permissionMode || launchMode !== session.opts.launchMode) {
         session.opts.permissionMode = p.permissionMode;
         session.opts.launchMode = launchMode;
         await session.request({ subtype: 'set_permission_mode', mode: launchMode }).catch(() => {});

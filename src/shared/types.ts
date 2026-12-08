@@ -83,17 +83,15 @@ export interface AppInfo {
   commands: CommandInfo[];
   account?: { email?: string; organization?: string; subscriptionType?: string };
   error?: string;
-  /** What the CLI uses when the app gives no option. Read again on each call. */
-  cli?: CliDefaults;
 }
 
 export interface CliDefaults {
-  /** The `model` setting, if any. Without it, the CLI uses its default model. */
+  /** The `model` setting that applies in the folder, if any. Without it, the CLI uses its default model. */
   model?: string;
   /** The effort for each model id, from `modelSettings`, else from `effortLevel`. */
   effortByModel: Record<string, string>;
   effortLevel?: string;
-  /** The mode that "cli" gives in the home folder. */
+  /** The mode that "cli" gives for this folder and model. */
   permissionMode: string;
 }
 

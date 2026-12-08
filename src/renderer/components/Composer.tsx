@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
-import type { CommandInfo, ImageAttachment, ModelInfo, PermissionMode } from '../../shared/types';
+import type { CliDefaults, CommandInfo, ImageAttachment, ModelInfo, PermissionMode } from '../../shared/types';
 import { store, useApp } from '../store';
 
 const MODES: { value: PermissionMode; label: string }[] = [
@@ -35,7 +35,28 @@ export function Composer({ id }: { id: string }) {
   const [text, setText] = useState('');
   const [images, setImages] = useState<ImageAttachment[]>([]);
   const [menuIndex, setMenuIndex] = useState(0);
+  const [cli, setCli] = useState<CliDefaults | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
+
+  // What the CLI uses for this conversation's folder and model. Read again when the window gets the focus,
+  // because the settings files can change.
+  const cwd = st?.conv.cwd ?? '';
+  const chosenModel = st?.conv.model ?? 'default';
+  useEffect(() => {
+    if (!cwd) return;
+    let live = true;
+    const load = () =>
+      store.cliDefaults(cwd, chosenModel).then(
+        (d) => live && setCli(d),
+        () => {},
+      );
+    load();
+    window.addEventListener('focus', load);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', load);
+    };
+  }, [cwd, chosenModel, info?.models]);
 
   useEffect(() => {
     ta.current?.focus();
@@ -69,8 +90,9 @@ export function Composer({ id }: { id: string }) {
   const efforts = model?.supportedEffortLevels ? ['', ...model.supportedEffortLevels] : EFFORTS;
 
   // Labels for the "same as the CLI" choices show the value that the CLI uses.
-  const cli = info?.cli;
-  const cliModel = cli?.model ? models.find((m) => m.value === cli.model) : models.find((m) => m.value === 'default');
+  const cliModel = cli?.model
+    ? (models.find((m) => m.value === cli.model) ?? models.find((m) => m.resolvedModel === cli.model))
+    : models.find((m) => m.value === 'default');
   const cliModelName =
     (cliModel && models.find((m) => m.value !== 'default' && m.resolvedModel === cliModel.resolvedModel)?.displayName) ??
     cliModel?.displayName ??
