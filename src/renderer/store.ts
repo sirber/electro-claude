@@ -1,0 +1,264 @@
+import { useSyncExternalStore } from 'react';
+import type { Api } from '../preload/preload';
+import type { AppInfo, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse } from '../shared/types';
+import { newMessage, reduce, uid, type ConvState } from './reducer';
+
+declare global {
+  interface Window {
+    api: Api;
+  }
+}
+
+const api = window.api;
+
+type Settings = { model: string; effort: string; permissionMode: PermissionMode };
+
+function lastSettings(): Settings {
+  try {
+    return { model: 'default', effort: '', permissionMode: 'default', ...JSON.parse(localStorage.getItem('settings') ?? '{}') };
+  } catch {
+    return { model: 'default', effort: '', permissionMode: 'default' };
+  }
+}
+
+class AppStore {
+  metas: ConversationMeta[] = [];
+  states: Record<string, ConvState> = {};
+  activeId: string | null = null;
+  history: HistoryEntry[] = [];
+  info: AppInfo | null = null;
+  ready = false;
+
+  private listeners = new Set<() => void>();
+  private saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  subscribe = (l: () => void) => {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  };
+
+  private emit(): void {
+    for (const l of this.listeners) l();
+  }
+
+  private setState(id: string, next: ConvState): void {
+    this.states = { ...this.states, [id]: next };
+  }
+
+  async init(): Promise<void> {
+    api.onEvent((convId, msg) => this.onEvent(convId, msg));
+    this.metas = await api.listConversations();
+    this.ready = true;
+    this.refreshHistory();
+    window.addEventListener('focus', () => this.refreshHistory());
+    setInterval(() => this.refreshHistory(), 60000);
+    if (this.metas[0]) await this.select(this.metas[0].id);
+    else this.newConversation();
+    this.emit();
+
+    this.info = await api.getAppInfo();
+    // Drafts created before the info arrived have no folder yet.
+    for (const [id, st] of Object.entries(this.states)) {
+      if (st.draft && !st.conv.cwd) this.setState(id, { ...st, conv: { ...st.conv, cwd: this.info.home } });
+    }
+    this.emit();
+  }
+
+  async reloadInfo(): Promise<void> {
+    this.info = await api.getAppInfo();
+    this.emit();
+  }
+
+  private onEvent(convId: string, msg: any): void {
+    const st = this.states[convId];
+    if (!st) return;
+    const next = reduce(st, msg);
+    if (next === st) return;
+    this.setState(convId, next);
+    if (['result', '_exit'].includes(msg.type) || (msg.type === 'system' && msg.subtype === 'init')) {
+      this.scheduleSave(convId);
+    }
+    if (msg.type === 'result') setTimeout(() => this.refreshHistory(), 800);
+    this.emit();
+  }
+
+  private scheduleSave(id: string, delay = 400): void {
+    clearTimeout(this.saveTimers.get(id));
+    this.saveTimers.set(
+      id,
+      setTimeout(() => {
+        const st = this.states[id];
+        if (!st || st.draft) return;
+        const conv = { ...st.conv, updatedAt: Date.now() };
+        this.setState(id, { ...st, conv });
+        const { messages: _m, ...meta } = conv;
+        this.metas = [meta, ...this.metas.filter((m) => m.id !== id)];
+        api.saveConversation(conv);
+        this.emit();
+      }, delay),
+    );
+  }
+
+  private historyLoading = false;
+
+  /** Read the Claude Code sessions again, because the terminal can add or change some at any time. */
+  async refreshHistory(): Promise<void> {
+    if (this.historyLoading) return;
+    this.historyLoading = true;
+    try {
+      this.history = await api.listHistory();
+      this.emit();
+    } finally {
+      this.historyLoading = false;
+    }
+  }
+
+  /** Open a Claude Code session from its transcript. The transcript is the source of truth, so it replaces the saved copy. */
+  async openHistory(entry: HistoryEntry): Promise<void> {
+    const loaded = await api.loadHistory(entry.file);
+    if (!loaded) throw new Error('Impossible de lire cette session.');
+    const existingMeta = this.metas.find((m) => m.sessionId === entry.sessionId);
+    const existing = existingMeta ? (this.states[existingMeta.id] ?? null) : null;
+    if (existing && (existing.turns > 0 || existing.alive)) {
+      // The app is using this session now. Its live state is newer than the file.
+      await this.select(existing.conv.id);
+      return;
+    }
+    const s = lastSettings();
+    const now = Date.now();
+    const id = existingMeta?.id ?? uid();
+    const base = existingMeta ?? { id, ...s, createdAt: now };
+    const conv = {
+      ...base,
+      title: existingMeta?.title || loaded.title || entry.title || 'Session Claude Code',
+      cwd: loaded.cwd || entry.cwd,
+      sessionId: entry.sessionId,
+      updatedAt: Math.max(entry.updatedAt, existingMeta?.updatedAt ?? 0),
+      messages: loaded.messages,
+    };
+    this.setState(id, { conv, draft: false, alive: false, turns: 0, interrupted: false, permissions: [] });
+    const { messages: _m, ...meta } = conv;
+    this.metas = [meta, ...this.metas.filter((m) => m.id !== id)];
+    await api.saveConversation(conv);
+    this.activeId = id;
+    this.emit();
+  }
+
+  newConversation(): void {
+    const existing = Object.values(this.states).find((s) => s.draft && s.conv.messages.length === 0);
+    if (existing) {
+      this.activeId = existing.conv.id;
+        this.emit();
+      return;
+    }
+    const s = lastSettings();
+    const now = Date.now();
+    const id = uid();
+    const cwd = localStorage.getItem('lastCwd') || this.info?.home || '';
+    this.setState(id, {
+      conv: { id, title: 'Nouvelle conversation', cwd, ...s, createdAt: now, updatedAt: now, messages: [] },
+      draft: true,
+      alive: false,
+      turns: 0,
+      interrupted: false,
+      permissions: [],
+    });
+    this.activeId = id;
+    this.emit();
+  }
+
+  async select(id: string): Promise<void> {
+    if (!this.states[id]) {
+      const conv = await api.loadConversation(id);
+      if (!conv) return;
+      this.setState(id, { conv, draft: false, alive: false, turns: 0, interrupted: false, permissions: [] });
+    }
+    this.activeId = id;
+    this.emit();
+  }
+
+  async send(id: string, text: string, images: ImageAttachment[]): Promise<void> {
+    const st = this.states[id];
+    if (!st || (!text.trim() && !images.length)) return;
+    const c = st.conv;
+    const title = st.draft ? text.trim().split('\n')[0].slice(0, 70) || 'Image' : c.title;
+    const user = newMessage('user', text, {
+      images: images.length ? images.map((i) => `data:${i.mediaType};base64,${i.data}`) : undefined,
+    });
+    this.setState(id, { ...st, draft: false, turns: st.turns + 1, conv: { ...c, title, messages: [...c.messages, user] } });
+    this.scheduleSave(id, 0);
+    this.emit();
+    try {
+      await api.send(id, {
+        text,
+        images,
+        cwd: c.cwd,
+        sessionId: c.sessionId,
+        model: c.model,
+        effort: c.effort,
+        permissionMode: c.permissionMode,
+      });
+    } catch (e: any) {
+      const cur = this.states[id];
+      const message = String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      this.setState(id, {
+        ...cur,
+        turns: Math.max(0, cur.turns - 1),
+        conv: { ...cur.conv, messages: [...cur.conv.messages, newMessage('error', message)] },
+      });
+      this.emit();
+    }
+  }
+
+  interrupt(id: string): void {
+    const st = this.states[id];
+    if (!st || st.turns === 0) return;
+    this.setState(id, { ...st, interrupted: true, permissions: [] });
+    this.emit();
+    api.interrupt(id);
+  }
+
+  respondPermission(id: string, requestId: string, response: PermissionResponse): void {
+    const st = this.states[id];
+    if (!st) return;
+    this.setState(id, { ...st, permissions: st.permissions.filter((p) => p.requestId !== requestId) });
+    this.emit();
+    api.respondPermission(id, requestId, response);
+  }
+
+  updateSettings(id: string, patch: Partial<Settings & { cwd: string }>): void {
+    const st = this.states[id];
+    if (!st) return;
+    this.setState(id, { ...st, conv: { ...st.conv, ...patch } });
+    const { cwd, ...settings } = patch;
+    if (cwd) localStorage.setItem('lastCwd', cwd);
+    if (Object.keys(settings).length) localStorage.setItem('settings', JSON.stringify({ ...lastSettings(), ...settings }));
+    if (st.alive && patch.model) api.setModel(id, patch.model);
+    if (st.alive && patch.permissionMode) api.setPermissionMode(id, patch.permissionMode);
+    if (!st.draft) this.scheduleSave(id);
+    this.emit();
+  }
+
+  async deleteConversation(id: string): Promise<void> {
+    await api.deleteConversation(id);
+    const { [id]: _gone, ...rest } = this.states;
+    this.states = rest;
+    this.metas = this.metas.filter((m) => m.id !== id);
+    if (this.activeId === id) {
+      this.activeId = null;
+      if (this.metas[0]) await this.select(this.metas[0].id);
+      else this.newConversation();
+    }
+    this.emit();
+  }
+
+  pickDirectory(defaultPath?: string): Promise<string | null> {
+    return api.pickDirectory(defaultPath);
+  }
+}
+
+export const store = new AppStore();
+
+export function useApp<T>(selector: (s: AppStore) => T): T {
+  return useSyncExternalStore(store.subscribe, () => selector(store));
+}

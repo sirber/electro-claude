@@ -1,0 +1,215 @@
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ClaudeSession, claudeVersion, probeClaude, resolveClaudePath } from './claude';
+import { listHistory, loadHistory } from './history';
+import { Store } from './store';
+import type { AppInfo, Conversation, ImageAttachment, PermissionMode, PermissionResponse, SendPayload } from '../shared/types';
+
+const isDev = process.env.ELECTRO_DEV === '1';
+let win: BrowserWindow | null = null;
+let store: Store;
+const sessions = new Map<string, ClaudeSession>();
+
+app.setName('Electro Claude');
+
+function emit(convId: string, msg: unknown): void {
+  if (win && !win.isDestroyed()) win.webContents.send('claude:event', convId, msg);
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 760,
+    minHeight: 520,
+    title: 'Electro Claude',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#262624' : '#faf9f5',
+    autoHideMenuBar: true,
+    icon: path.join(app.getAppPath(), 'build/icon.png'),
+    webPreferences: {
+      preload: path.join(app.getAppPath(), 'dist/preload/preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  win.loadFile(path.join(app.getAppPath(), 'dist/renderer/index.html'));
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith('file://')) return;
+    event.preventDefault();
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+  });
+
+  if (isDev) {
+    let timer: NodeJS.Timeout | undefined;
+    fs.watch(path.join(app.getAppPath(), 'dist/renderer'), () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => win?.webContents.reloadIgnoringCache(), 200);
+    });
+  }
+
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+let infoPromise: Promise<AppInfo> | null = null;
+
+function getAppInfo(): Promise<AppInfo> {
+  if (!infoPromise) {
+    infoPromise = (async (): Promise<AppInfo> => {
+      const base: AppInfo = { home: os.homedir(), platform: process.platform, claudePath: null, models: [], commands: [] };
+      const bin = await resolveClaudePath();
+      if (!bin) {
+        return { ...base, error: 'Claude CLI introuvable. Installez Claude Code ou définissez la variable CLAUDE_PATH.' };
+      }
+      const [version, init] = await Promise.all([claudeVersion(bin), probeClaude(bin).catch((e: Error) => e)]);
+      if (init instanceof Error) {
+        return { ...base, claudePath: bin, version, error: init.message };
+      }
+      return {
+        ...base,
+        claudePath: bin,
+        version,
+        models: init?.models ?? [],
+        commands: init?.commands ?? [],
+        account: init?.account,
+      };
+    })();
+    // Retry on the next call if the CLI was missing or failed.
+    infoPromise.then((i) => {
+      if (i.error) infoPromise = null;
+    });
+  }
+  return infoPromise;
+}
+
+function buildContent(text: string, images: ImageAttachment[]): string | any[] {
+  if (!images.length) return text;
+  return [
+    ...images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } })),
+    ...(text ? [{ type: 'text', text }] : []),
+  ];
+}
+
+function registerIpc(): void {
+  ipcMain.handle('app:info', () => getAppInfo());
+
+  ipcMain.handle('store:list', () => store.list());
+  ipcMain.handle('store:load', (_e, id: string) => store.load(id));
+  ipcMain.handle('store:save', (_e, conv: Conversation) => store.save(conv));
+  ipcMain.handle('store:delete', (_e, id: string) => {
+    sessions.get(id)?.kill();
+    sessions.delete(id);
+    store.delete(id);
+  });
+
+  ipcMain.handle('history:list', () => listHistory());
+  ipcMain.handle('history:load', (_e, file: string) => loadHistory(file));
+
+  ipcMain.handle('dialog:pickDirectory', async (_e, defaultPath?: string) => {
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Choisir le dossier de travail',
+      defaultPath: defaultPath || os.homedir(),
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    return res.canceled ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('claude:send', async (_e, convId: string, p: SendPayload) => {
+    const bin = await resolveClaudePath();
+    if (!bin) throw new Error('Claude CLI introuvable. Installez Claude Code ou définissez la variable CLAUDE_PATH.');
+    if (!fs.existsSync(p.cwd)) throw new Error(`Le dossier n'existe pas : ${p.cwd}`);
+
+    let session = sessions.get(convId);
+    if (session && (!session.alive || session.opts.cwd !== p.cwd || (session.opts.effort ?? '') !== p.effort)) {
+      sessions.delete(convId);
+      session.kill();
+      session = undefined;
+    }
+
+    if (!session) {
+      const s: ClaudeSession = new ClaudeSession(
+        bin,
+        { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode, resume: p.sessionId },
+        (msg) => emit(convId, msg),
+        (info) => {
+          // Ignore the exit of a process that a newer one replaced.
+          if (sessions.get(convId) !== s) return;
+          sessions.delete(convId);
+          emit(convId, { type: '_exit', ...info });
+        },
+      );
+      sessions.set(convId, s);
+      s.start();
+      emit(convId, { type: '_spawn' });
+      s.ready.then((r) => emit(convId, { type: '_init', response: r })).catch(() => {});
+      session = s;
+    } else {
+      if (p.model !== session.opts.model) {
+        session.opts.model = p.model;
+        await session.request({ subtype: 'set_model', model: p.model === 'default' ? undefined : p.model }).catch(() => {});
+      }
+      if (p.permissionMode !== session.opts.permissionMode) {
+        session.opts.permissionMode = p.permissionMode;
+        await session.request({ subtype: 'set_permission_mode', mode: p.permissionMode }).catch(() => {});
+      }
+    }
+
+    session.sendUser(buildContent(p.text, p.images));
+  });
+
+  ipcMain.handle('claude:interrupt', async (_e, convId: string) => {
+    await sessions.get(convId)?.request({ subtype: 'interrupt' }).catch(() => {});
+  });
+
+  ipcMain.handle('claude:respond', (_e, convId: string, requestId: string, response: PermissionResponse) => {
+    sessions.get(convId)?.respondPermission(requestId, response);
+  });
+
+  ipcMain.handle('claude:setModel', async (_e, convId: string, model: string) => {
+    const s = sessions.get(convId);
+    if (!s?.alive) return;
+    s.opts.model = model;
+    await s.request({ subtype: 'set_model', model: model === 'default' ? undefined : model }).catch(() => {});
+  });
+
+  ipcMain.handle('claude:setPermissionMode', async (_e, convId: string, mode: PermissionMode) => {
+    const s = sessions.get(convId);
+    if (!s?.alive) return;
+    s.opts.permissionMode = mode;
+    await s.request({ subtype: 'set_permission_mode', mode }).catch(() => {});
+  });
+
+  ipcMain.handle('claude:stop', (_e, convId: string) => {
+    sessions.get(convId)?.kill();
+  });
+}
+
+app.whenReady().then(() => {
+  store = new Store(app.getPath('userData'));
+  registerIpc();
+  createWindow();
+  getAppInfo();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('before-quit', () => {
+  for (const s of sessions.values()) s.kill();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
