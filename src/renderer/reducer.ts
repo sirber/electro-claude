@@ -13,7 +13,7 @@ export interface ConvState {
   conv: Conversation;
   draft: boolean;
   alive: boolean;
-  turns: number; // user turns sent and not yet finished
+  turns: number; // above 0 while the CLI works on a turn
   interrupted: boolean;
   /** True while the terminal continues this session. The app then follows the transcript file. */
   external?: boolean;
@@ -173,6 +173,11 @@ export function reduce(s: ConvState, m: any): ConvState {
       if (m.subtype === 'compact_boundary') {
         return { ...s, conv: addMessage(s.conv, newMessage('notice', 'Conversation compactée')) };
       }
+      // The CLI sends this before each model request. A turn that started after a
+      // `result` (a message that the CLI did not merge into the previous turn) shows as busy again.
+      if (m.subtype === 'status' && m.status === 'requesting' && s.turns === 0) {
+        return { ...s, turns: 1 };
+      }
       return s;
 
     case 'stream_event':
@@ -232,7 +237,9 @@ export function reduce(s: ConvState, m: any): ConvState {
         const text = (typeof m.result === 'string' && m.result) || (Array.isArray(m.errors) && m.errors.join('\n')) || m.subtype;
         conv = addMessage(conv, newMessage('error', String(text)));
       }
-      return { ...s, conv, turns: Math.max(0, s.turns - 1), interrupted: false, currentMsgId: undefined, permissions: s.turns > 1 ? s.permissions : [] };
+      // A message sent during a turn joins that turn, so one `result` can answer several
+      // messages. The CLI is idle after a `result`, whatever the number of messages sent.
+      return { ...s, conv, turns: 0, interrupted: false, currentMsgId: undefined, permissions: [] };
     }
 
     case 'control_request': {
