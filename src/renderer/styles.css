@@ -1107,3 +1107,16 @@ select.chip {
   border-radius: 6px;
   padding: 1px 6px;
 }
+
+.plain-output {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 18px;
+}

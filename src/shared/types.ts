@@ -22,6 +22,8 @@ export interface UiMessage {
   images?: string[];
   ts: number;
   streamed?: boolean;
+  /** Output of a local command such as /usage or /cost: plain text with line breaks and aligned columns. */
+  plain?: boolean;
   meta?: { costUsd?: number; durationMs?: number };
 }
 

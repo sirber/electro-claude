@@ -2,32 +2,79 @@ name: Release
 
 # Builds the app for Linux, Windows and macOS when a release is published,
 # and attaches the files to that release.
+#
+# To build again for a release that exists, start the workflow by hand from the
+# Actions tab, with the tag of the release and the platform to build.
+# Without a tag, the files are only kept as workflow artifacts.
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release that gets the files (empty to keep them as artifacts only)
+        required: false
+        default: ""
+      target:
+        description: Platform to build
+        type: choice
+        options: [all, linux, win, mac]
+        default: all
 
 permissions:
   contents: write
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      tag: ${{ steps.matrix.outputs.tag }}
+    steps:
+      - id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TARGET: ${{ inputs.target }}
+        run: |
+          # The macOS job runs on an Intel runner. The Apple Silicon runners often have no
+          # free capacity, and a job that waits too long for one is cancelled. electron-builder
+          # builds the arm64 app on Intel too.
+          all='[{"os":"ubuntu-latest","target":"linux"},{"os":"windows-latest","target":"win"},{"os":"macos-26-intel","target":"mac"}]'
+          if [ "$EVENT" = "release" ]; then
+            tag="$RELEASE_TAG"
+            target=all
+          else
+            tag="$INPUT_TAG"
+            target="${INPUT_TARGET:-all}"
+          fi
+          if [ "$target" = "all" ]; then
+            matrix="$all"
+          else
+            matrix=$(jq -c --arg t "$target" 'map(select(.target == $t))' <<<"$all")
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: linux
-          - os: windows-latest
-            target: win
-          - os: macos-latest
-            target: mac
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A manual run for a release builds the code of that release.
+          ref: ${{ needs.plan.outputs.tag || github.ref }}
 
       - uses: oven-sh/setup-bun@v2
 
@@ -37,9 +84,9 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Set the version from the release tag
-        if: github.event_name == 'release'
+        if: env.TAG != ''
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')" "$version"
 
       - name: Type check
@@ -63,10 +110,10 @@ jobs:
           if-no-files-found: error
 
       - name: Attach the files to the release
-        if: github.event_name == 'release'
+        if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
           files=(release/*.AppImage release/*.exe release/*.dmg release/*.zip)
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          gh release upload "$TAG" "${files[@]}" --clobber

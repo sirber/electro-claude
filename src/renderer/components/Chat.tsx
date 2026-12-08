@@ -13,6 +13,13 @@ function messageText(m: UiMessage): string {
     .join('\n\n');
 }
 
+// Some local commands color their output with ANSI escape codes.
+const ANSI_RE = /\u001b\[[0-9;?]*[ -\/]*[@-~]/g;
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_RE, '');
+}
+
 const MessageView = memo(function MessageView({ m }: { m: UiMessage }) {
   if (m.role === 'user') {
     return (
@@ -26,6 +33,17 @@ const MessageView = memo(function MessageView({ m }: { m: UiMessage }) {
   }
   if (m.role === 'notice') return <div className="msg notice">{messageText(m)}</div>;
   if (m.role === 'error') return <div className="msg error">{messageText(m)}</div>;
+  if (m.role === 'assistant' && m.plain) {
+    const out = stripAnsi(messageText(m));
+    return (
+      <div className="msg assistant">
+        <pre className="plain-output">{out}</pre>
+        <div className="msg-meta">
+          <CopyButton getText={() => out} />
+        </div>
+      </div>
+    );
+  }
 
   const text = messageText(m);
   return (
