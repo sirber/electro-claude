@@ -232,3 +232,41 @@ export function loadHistory(file: string): { messages: UiMessage[]; cwd: string;
   for (const t of tools.values()) t.done = true;
   return { messages: messages.filter((m) => m.blocks.length || m.images?.length), cwd, title: customTitle || aiTitle };
 }
+
+/**
+ * Call `onChange` when a session file changes, for example when you continue a session in the terminal.
+ * The calls for one file are grouped: at most one call each 300 ms.
+ */
+export function watchHistory(onChange: (sessionId: string, file: string) => void): () => void {
+  const root = projectsDir();
+  const timers = new Map<string, NodeJS.Timeout>();
+  let watcher: fs.FSWatcher | null = null;
+  try {
+    fs.mkdirSync(root, { recursive: true });
+    watcher = fs.watch(root, { recursive: true }, (_event, name) => {
+      if (!name) return;
+      const rel = String(name);
+      const parts = rel.split(/[\\/]/);
+      // Only <project>/<session id>.jsonl. Subagent transcripts are in deeper folders.
+      if (parts.length !== 2 || !rel.endsWith('.jsonl')) return;
+      const sessionId = parts[1].slice(0, -'.jsonl'.length);
+      if (!ID_RE.test(sessionId)) return;
+      const file = path.join(root, rel);
+      clearTimeout(timers.get(file));
+      timers.set(
+        file,
+        setTimeout(() => {
+          timers.delete(file);
+          onChange(sessionId, file);
+        }, 300),
+      );
+    });
+    watcher.on('error', () => {});
+  } catch {
+    // Without a watcher, the app still reads the sessions again on focus and each minute.
+  }
+  return () => {
+    watcher?.close();
+    for (const t of timers.values()) clearTimeout(t);
+  };
+}

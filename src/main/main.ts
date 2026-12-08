@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ClaudeSession, claudeVersion, probeClaude, resolveClaudePath } from './claude';
-import { listHistory, loadHistory } from './history';
+import { listHistory, loadHistory, watchHistory } from './history';
 import { Store } from './store';
 import type { AppInfo, Conversation, ImageAttachment, PermissionMode, PermissionResponse, SendPayload } from '../shared/types';
 
@@ -191,7 +191,10 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('claude:stop', (_e, convId: string) => {
-    sessions.get(convId)?.kill();
+    const s = sessions.get(convId);
+    // Forget the process now, so that the next message starts a new one with --resume.
+    sessions.delete(convId);
+    s?.kill();
   });
 }
 
@@ -200,6 +203,9 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
   getAppInfo();
+  watchHistory((sessionId, file) => {
+    if (win && !win.isDestroyed()) win.webContents.send('history:changed', sessionId, file);
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

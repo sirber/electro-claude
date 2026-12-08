@@ -47,6 +47,7 @@ class AppStore {
 
   async init(): Promise<void> {
     api.onEvent((convId, msg) => this.onEvent(convId, msg));
+    api.onHistoryChanged((sessionId, file) => this.onTranscriptChanged(sessionId, file));
     this.metas = await api.listConversations();
     this.ready = true;
     this.refreshHistory();
@@ -100,6 +101,57 @@ class AppStore {
   }
 
   private historyLoading = false;
+  private historyTimer: ReturnType<typeof setTimeout> | undefined;
+  private syncing = new Map<string, string | null>(); // conversation id -> transcript file to read again
+
+  /**
+   * A session file changed. If the terminal continued a conversation that is open here,
+   * show the new messages. The app stops its own idle process for that session, so that
+   * the next message from the app resumes the session with the terminal's messages.
+   */
+  private async onTranscriptChanged(sessionId: string, file: string): Promise<void> {
+    clearTimeout(this.historyTimer);
+    this.historyTimer = setTimeout(() => this.refreshHistory(), 500);
+
+    const meta = this.metas.find((m) => m.sessionId === sessionId);
+    if (!meta || !this.states[meta.id]) return;
+    if (this.syncing.has(meta.id)) {
+      this.syncing.set(meta.id, file);
+      return;
+    }
+    this.syncing.set(meta.id, null);
+    try {
+      let next: string | null = file;
+      while (next) {
+        await this.syncFromTranscript(meta.id, next);
+        next = this.syncing.get(meta.id) ?? null;
+        this.syncing.set(meta.id, null);
+      }
+    } finally {
+      this.syncing.delete(meta.id);
+    }
+  }
+
+  private async syncFromTranscript(id: string, file: string): Promise<void> {
+    const before = this.states[id];
+    // The app writes the same file during its own turns. Those changes are already on screen.
+    if (!before || before.turns > 0) return;
+    const loaded = await api.loadHistory(file);
+    const cur = this.states[id];
+    if (!loaded || !cur || cur.turns > 0) return;
+    const prompts = (list: { role: string }[]) => list.filter((m) => m.role === 'user').length;
+    if (!cur.external && prompts(loaded.messages) <= prompts(cur.conv.messages)) return;
+    if (cur.alive) api.stop(id);
+    this.setState(id, {
+      ...cur,
+      external: true,
+      alive: false,
+      permissions: [],
+      conv: { ...cur.conv, messages: loaded.messages },
+    });
+    this.scheduleSave(id);
+    this.emit();
+  }
 
   /** Read the Claude Code sessions again, because the terminal can add or change some at any time. */
   async refreshHistory(): Promise<void> {
@@ -185,7 +237,7 @@ class AppStore {
     const user = newMessage('user', text, {
       images: images.length ? images.map((i) => `data:${i.mediaType};base64,${i.data}`) : undefined,
     });
-    this.setState(id, { ...st, draft: false, turns: st.turns + 1, conv: { ...c, title, messages: [...c.messages, user] } });
+    this.setState(id, { ...st, draft: false, external: false, turns: st.turns + 1, conv: { ...c, title, messages: [...c.messages, user] } });
     this.scheduleSave(id, 0);
     this.emit();
     try {
