@@ -27,6 +27,10 @@ start: build
 typecheck:
     bunx tsc --noEmit
 
+# Run the unit tests
+test:
+    bun test
+
 # Linux: one AppImage file in release/
 dist-linux: build
     {{builder}} --linux
