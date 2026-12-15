@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadHistory } from '../src/main/history';
-import { reduce, type ConvState } from '../src/renderer/reducer';
+import { clearRunning, reduce, type ConvState } from '../src/renderer/reducer';
 import type { Block, UiMessage } from '../src/shared/types';
 import { cleanupTmp, emptyState, setEnv, tmpDir } from './helpers';
 
@@ -16,7 +16,7 @@ const live: any[] = fs
   .split('\n')
   .map((l) => JSON.parse(l));
 
-const AGENT_ID = 'a47ecddf60ab4928c';
+const AGENT_ID = 'a50d2850fa96f830e';
 
 /** The state after the first `n` lines of the recording. */
 function after(n: number, start: ConvState = emptyState()): ConvState {
@@ -31,18 +31,18 @@ describe('a subagent in a live run', () => {
   test('the start event marks the call as running and remembers the agent id', () => {
     const s = after(6); // up to task_started
     expect(agentCall(s)).toMatchObject({ name: 'Agent', running: true });
-    expect(s.agents?.[AGENT_ID]).toEqual({ toolUseId: agentCall(s).id, description: 'List current directory files' });
+    expect(s.agents?.[AGENT_ID]).toMatchObject({ toolUseId: agentCall(s).id, description: 'List current directory files', depth: 1, status: 'running' });
   });
 
   test('the subagent keeps running after the result of the turn that started it', () => {
-    const s = after(9); // up to the result of the main turn
+    const s = after(10); // up to the result of the main turn
     expect(s.turns).toBe(0);
     expect(agentCall(s)).toMatchObject({ done: true, running: true });
   });
 
   test('the progress events give what the subagent does now', () => {
-    expect(agentCall(after(12)).activity).toBe('Reading ~/.claude/skills/example-skill/SKILL.md');
-    expect(agentCall(after(16)).activity).toBe('Running List files in current directory');
+    expect(agentCall(after(13)).activity).toBe('Reading ~/.claude/skills/example-skill/SKILL.md');
+    expect(agentCall(after(17)).activity).toBe('Running List files in current directory');
   });
 
   test('the messages of the subagent go into its call, not into the main chat', () => {
@@ -67,7 +67,7 @@ describe('a subagent in a live run', () => {
 
   test('the records with the same message id are one message', () => {
     // The thinking record and the tool call of the subagent come in two records with one message id.
-    const call = agentCall(after(11));
+    const call = agentCall(after(12));
     expect(call.children).toHaveLength(1);
     expect(toolsOf(call.children!).map((t) => t.name)).toEqual(['Read']);
   });
@@ -79,7 +79,7 @@ describe('a subagent in a live run', () => {
   });
 
   test('a permission request of the subagent has its agent id and what it was asked to do', () => {
-    const s = after(13); // up to the request of the subagent
+    const s = after(14); // up to the request of the subagent
     expect(s.permissions).toHaveLength(1);
     expect(s.permissions[0]).toMatchObject({ toolName: 'Read', agentId: AGENT_ID, agentDescription: 'List current directory files' });
   });
@@ -91,7 +91,7 @@ describe('a subagent in a live run', () => {
   });
 
   test('the end of the process stops a subagent that is still running', () => {
-    const s = reduce(after(12), { type: '_exit', code: 0, expected: true });
+    const s = reduce(after(13), { type: '_exit', code: 0, expected: true });
     expect(agentCall(s)).toMatchObject({ done: true, running: false });
     expect(agentCall(s).activity).toBeUndefined();
   });
@@ -100,6 +100,58 @@ describe('a subagent in a live run', () => {
     const s = after(6);
     const next = reduce(s, { type: 'stream_event', parent_tool_use_id: agentCall(s).id, event: { type: 'message_start', message: { id: 'x' } } });
     expect(next).toBe(s);
+  });
+});
+
+describe('the agents list', () => {
+  test('the progress events give the tokens, the tools and the time of the agent', () => {
+    expect(after(13).agents?.[AGENT_ID]).toMatchObject({ status: 'running', tokens: 21492, toolUses: 1, durationMs: 2247 });
+    expect(after(17).agents?.[AGENT_ID]).toMatchObject({ tokens: 21492, toolUses: 2, durationMs: 2413 });
+  });
+
+  test('the start event gives the start time, and the end events give the status, the end time and the final numbers', () => {
+    const start = after(6).agents![AGENT_ID];
+    expect(start.startedAt).toBe(Date.parse('2026-12-15T14:55:44.392Z'));
+    const end = after(live.length).agents![AGENT_ID];
+    expect(end).toMatchObject({ status: 'completed', endedAt: 1797346548651, tokens: 27159, toolUses: 2, durationMs: 4263 });
+  });
+
+  test('the end of the process stops the agents that still run', () => {
+    const s = reduce(after(13), { type: '_exit', code: 0, expected: true });
+    expect(s.agents?.[AGENT_ID].status).not.toBe('running');
+  });
+});
+
+describe('permission requests when the turn ends', () => {
+  // Hand-built: the recording ends before the subagent asks, so the two requests are written by hand.
+  const request = (id: string, agentId?: string) => ({
+    type: 'control_request',
+    request_id: id,
+    request: { subtype: 'can_use_tool', tool_name: 'Read', input: {}, tool_use_id: 't' + id, ...(agentId ? { agent_id: agentId } : {}) },
+  });
+
+  test('the result of the turn clears the requests of the main agent, and keeps those of a subagent', () => {
+    let s = reduce(emptyState(), request('main'));
+    s = reduce(s, request('sub', AGENT_ID));
+    expect(s.permissions).toHaveLength(2);
+    s = reduce(s, { type: 'result', subtype: 'success' });
+    expect(s.permissions.map((p) => p.requestId)).toEqual(['sub']);
+  });
+
+  test('the end of the process clears all of them', () => {
+    let s = reduce(emptyState(), request('sub', AGENT_ID));
+    s = reduce(s, { type: '_exit', code: 0, expected: true });
+    expect(s.permissions).toHaveLength(0);
+  });
+});
+
+describe('a saved conversation with a running flag', () => {
+  test('clearRunning stops the indicators that a saved file keeps, in the children too', () => {
+    const s = after(13);
+    const stuck = clearRunning(s.conv.messages);
+    expect(agentCall({ ...s, conv: { ...s.conv, messages: s.conv.messages } }).running).toBe(true);
+    expect(toolsOf(stuck).find((t) => t.name === 'Agent')).toMatchObject({ running: false });
+    expect(toolsOf(stuck).find((t) => t.name === 'Agent')!.activity).toBeUndefined();
   });
 });
 

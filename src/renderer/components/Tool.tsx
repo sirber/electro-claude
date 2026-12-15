@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Block, UiMessage } from '../../shared/types';
+import { useApp } from '../store';
 import { Markdown } from './Markdown';
 
 type ToolBlock = Extract<Block, { type: 'tool' }>;
@@ -174,8 +175,7 @@ function SubagentWork({ messages }: { messages: UiMessage[] }) {
 }
 
 /** The panel with the work of a subagent. It is closed at first, and a closed panel renders nothing. */
-function SubagentPanel({ block, messages }: { block: ToolBlock; messages: UiMessage[] }) {
-  const [open, setOpen] = useState(false);
+function SubagentPanel({ block, messages, open, setOpen }: { block: ToolBlock; messages: UiMessage[]; open: boolean; setOpen: (open: boolean) => void }) {
   const tools = countTools(messages);
   return (
     <div className="sub-panel">
@@ -191,12 +191,26 @@ function SubagentPanel({ block, messages }: { block: ToolBlock; messages: UiMess
 
 export function ToolCard({ block }: { block: ToolBlock }) {
   const [open, setOpen] = useState(false);
+  const [workOpen, setWorkOpen] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  // The user picked this call in the agent map: open the card and its panel, and bring it into view.
+  const focus = useApp((s) => s.focus);
+  useEffect(() => {
+    if (!focus || focus.toolUseId !== block.id) return;
+    setOpen(true);
+    setWorkOpen(true);
+    setFlash(true);
+    root.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const t = setTimeout(() => setFlash(false), 1600);
+    return () => clearTimeout(t);
+  }, [focus, block.id]);
   // A subagent in the background keeps working after its call returned.
   const working = !block.done || block.running === true;
   const status = working ? 'running' : block.isError ? 'error' : 'done';
   const work = isAgent(block.name) ? block.children : undefined;
   return (
-    <div className={`tool ${status}`}>
+    <div ref={root} className={`tool ${status}${flash ? ' flash' : ''}`}>
       <button className="tool-head" onClick={() => setOpen(!open)}>
         <span className="tool-icon">{ICONS[block.name] ?? '⚙'}</span>
         <span className="tool-name">{toolLabel(block.name)}</span>
@@ -208,7 +222,7 @@ export function ToolCard({ block }: { block: ToolBlock }) {
       {open && (
         <div className="tool-body">
           <ToolInput name={block.name} input={block.input} partial={block.partial} />
-          {work && work.length > 0 && <SubagentPanel block={block} messages={work} />}
+          {work && work.length > 0 && <SubagentPanel block={block} messages={work} open={workOpen} setOpen={setWorkOpen} />}
           {block.result != null && <Output text={block.result} isError={block.isError} />}
         </div>
       )}

@@ -790,6 +790,134 @@ button {
   text-overflow: ellipsis;
 }
 
+.tool.flash {
+  box-shadow: 0 0 0 2px var(--accent);
+  transition: box-shadow 0.3s;
+}
+
+.agent-map {
+  position: relative;
+}
+
+.agent-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.agent-btn.working .agent-dot {
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.agent-pop {
+  position: absolute;
+  left: -4px;
+  bottom: calc(100% + 10px);
+  width: min(440px, 92vw);
+  max-height: 60vh;
+  overflow: auto;
+  z-index: 30;
+  padding: 14px 14px 8px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  font-family: var(--sans);
+  font-size: 13.5px;
+}
+
+.agent-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+
+.agent-close {
+  border: none;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text-soft);
+}
+
+.agent-count {
+  color: var(--text-soft);
+  font-size: 12.5px;
+  margin: 8px 0 10px;
+}
+
+.agent-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.agent-row.main {
+  padding-top: 4px;
+}
+
+.agent-row.sub {
+  margin-left: 14px;
+  width: calc(100% - 14px);
+  border-left: 1px solid var(--border);
+  border-radius: 0 8px 8px 0;
+}
+
+.agent-row.sub.depth-2 {
+  margin-left: 30px;
+  width: calc(100% - 30px);
+}
+
+.agent-row.sub.depth-3 {
+  margin-left: 46px;
+  width: calc(100% - 46px);
+}
+
+.agent-row.sub:hover {
+  background: var(--bg-soft);
+}
+
+.agent-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-sub {
+  color: var(--text-soft);
+  font-size: 12.5px;
+  margin-top: 2px;
+}
+
+.agent-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.agent-state.completed {
+  color: var(--ok);
+}
+
+.agent-state.failed,
+.agent-state.killed {
+  color: var(--err);
+}
+
 .sub-panel {
   border: 1px solid var(--border);
   border-radius: 8px;

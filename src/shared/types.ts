@@ -140,3 +140,13 @@ export interface Usage {
   limits: UsageLimit[];
   fetchedAt: number;
 }
+
+/** What the CLI says about the context window of a running conversation (`get_context_usage`). */
+export interface ContextUsage {
+  totalTokens: number;
+  maxTokens: number;
+  /** The part of the window that is used, from 0 to 100. */
+  percentage: number;
+  /** The model id that the CLI runs, for example "claude-opus-5-5". */
+  model?: string;
+}

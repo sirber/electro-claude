@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Api } from '../preload/preload';
-import type { AppInfo, CliDefaults, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse, Usage } from '../shared/types';
-import { newMessage, reduce, uid, type ConvState } from './reducer';
+import type { AppInfo, CliDefaults, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse, Usage, ContextUsage } from '../shared/types';
+import { clearRunning, newMessage, reduce, uid, type ConvState } from './reducer';
 
 declare global {
   interface Window {
@@ -42,6 +42,8 @@ class AppStore {
   usage: Usage | null = null;
   /** True when the last refresh failed, so `usage` is older than it should be. */
   usageStale = false;
+  /** The `Agent` call that the user picked in the agent map. The card for it opens and scrolls into view. */
+  focus: { toolUseId: string; n: number } | null = null;
   ready = false;
 
   private listeners = new Set<() => void>();
@@ -320,6 +322,8 @@ class AppStore {
     if (!this.states[id]) {
       const conv = await api.loadConversation(id);
       if (!conv) return;
+      // No process works on a saved conversation, so a subagent cannot be running in it.
+      conv.messages = clearRunning(conv.messages);
       this.setState(id, { conv, draft: false, alive: false, turns: 0, interrupted: false, permissions: [] });
     }
     this.activeId = id;
@@ -403,6 +407,16 @@ class AppStore {
       else this.newConversation();
     }
     this.emit();
+  }
+
+  focusAgent(toolUseId: string): void {
+    this.focus = { toolUseId, n: (this.focus?.n ?? 0) + 1 };
+    this.emit();
+  }
+
+  /** The context window of the conversation, when the CLI process runs. */
+  contextUsage(id: string): Promise<ContextUsage | null> {
+    return api.getContextUsage(id).catch(() => null);
   }
 
   /** The model, effort and permission mode that the CLI uses for this folder and model. */
