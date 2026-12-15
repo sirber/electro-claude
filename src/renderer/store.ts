@@ -88,14 +88,19 @@ class AppStore {
   }
 
   private usageLoading = false;
+  private usageAttemptAt = 0;
 
   /**
-   * Read the plan usage again, unless the last answer is younger than `minAgeMs`.
-   * The CLI answers without a model turn, so a refresh costs nothing on the plan.
+   * Read the plan usage again, unless the last attempt is younger than `minAgeMs`. A failed
+   * attempt counts too, and after a failure the wait is at least one minute, so that the
+   * window focus and the end of turns do not start a CLI process again and again.
+   * The timer calls it with no limit. The CLI answers without a model turn, so a refresh costs nothing on the plan.
    */
   async refreshUsage(minAgeMs = 0): Promise<void> {
     if (this.usageLoading || this.info?.error) return;
-    if (this.usage && Date.now() - this.usage.fetchedAt < minAgeMs) return;
+    const wait = minAgeMs > 0 && this.usageStale ? Math.max(minAgeMs, 60000) : minAgeMs;
+    if (Date.now() - this.usageAttemptAt < wait) return;
+    this.usageAttemptAt = Date.now();
     this.usageLoading = true;
     try {
       this.usage = await api.getUsage();

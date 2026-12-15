@@ -39,9 +39,9 @@ export function parseUsage(response: any, now = Date.now()): Usage {
   return { limits, fetchedAt: now };
 }
 
-/** The part of the limit that is left, from 0 to 100. */
-export function percentLeft(limit: UsageLimit): number {
-  return Math.round(100 - limit.percent);
+/** The part of the limit that is used, from 0 to 100. At 100, nothing is left. */
+export function percentUsed(limit: UsageLimit): number {
+  return Math.round(limit.percent);
 }
 
 /** "normal" for the usual color, "warning" when the limit is close, "critical" when it is almost reached. */

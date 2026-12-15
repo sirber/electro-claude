@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { ConversationMeta, HistoryEntry, UsageLimit } from '../../shared/types';
-import { percentLeft, severityLevel } from '../../shared/usage';
+import { percentUsed, severityLevel } from '../../shared/usage';
 import type { ConvState } from '../reducer';
 import { store, useApp } from '../store';
 
@@ -66,14 +66,14 @@ function formatAge(ms: number): string {
   return h < 24 ? `${h} h` : `${Math.round(h / 24)} j`;
 }
 
-/** The part of each plan limit that is left. Hidden when the account has no plan limits. */
+/** The part of each plan limit that is used, from 0 to 100. Hidden when the account has no plan limits. */
 function UsageBars() {
   const usage = useApp((s) => s.usage);
   const stale = useApp((s) => s.usageStale);
   if (!usage || usage.limits.length === 0) return null;
 
   const tip = (l: UsageLimit) => {
-    const parts = [`${Math.round(l.percent)} % utilisé`];
+    const parts = [`${percentUsed(l)} % utilisé`];
     const reset = formatReset(l.resetsAt);
     if (reset) parts.push(`réinitialisation le ${reset}`);
     if (stale) parts.push(`mis à jour il y a ${formatAge(Date.now() - usage.fetchedAt)}`);
@@ -83,14 +83,14 @@ function UsageBars() {
   return (
     <div className="usage">
       {usage.limits.map((l) => {
-        const left = percentLeft(l);
+        const used = percentUsed(l);
         return (
           <div key={l.key} className="usage-row" title={tip(l)}>
             <span className="usage-label">{l.label}</span>
-            <div className="usage-bar" role="progressbar" aria-label={l.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={left}>
-              <div className={`usage-fill ${severityLevel(l.severity)}${stale ? ' stale' : ''}`} style={{ width: `${left}%` }} />
+            <div className="usage-bar" role="progressbar" aria-label={l.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used}>
+              <div className={`usage-fill ${severityLevel(l.severity)}${stale ? ' stale' : ''}`} style={{ width: `${used}%` }} />
             </div>
-            <span className="usage-percent">{left} %</span>
+            <span className="usage-percent">{used} %</span>
           </div>
         );
       })}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { UsageLimit } from '../src/shared/types';
-import { parseUsage, percentLeft, severityLevel } from '../src/shared/usage';
+import { parseUsage, percentUsed, severityLevel } from '../src/shared/usage';
 
 // The shape of a real `get_usage` answer from a Max account, reduced to the fields that matter.
 const answer = {
@@ -86,14 +86,14 @@ describe('parseUsage', () => {
   });
 });
 
-describe('percentLeft', () => {
+describe('percentUsed', () => {
   const limit = (percent: number): UsageLimit => ({ key: 'k', label: 'L', percent, severity: 'normal' });
-  test('is 100 minus the used percent', () => {
-    expect(percentLeft(limit(19))).toBe(81);
-    expect(percentLeft(limit(0))).toBe(100);
-    expect(percentLeft(limit(100))).toBe(0);
+  test('goes from 0 (nothing used) to 100 (nothing left)', () => {
+    expect(percentUsed(limit(0))).toBe(0);
+    expect(percentUsed(limit(19))).toBe(19);
+    expect(percentUsed(limit(100))).toBe(100);
   });
-  test('is a whole number', () => expect(percentLeft(limit(18.7))).toBe(81));
+  test('is a whole number', () => expect(percentUsed(limit(18.7))).toBe(19));
 });
 
 describe('severityLevel', () => {

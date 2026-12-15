@@ -118,7 +118,7 @@ export interface UsageLimit {
   /** "weekly_all", or "weekly_scoped:<model>" for the limit of one model. */
   key: string;
   label: string;
-  /** The part of the limit that is used, from 0 to 100. */
+  /** The part of the limit that is used, from 0 to 100. At 100, nothing is left. */
   percent: number;
   /** When the limit resets, as an ISO date. */
   resetsAt?: string;
