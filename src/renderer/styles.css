@@ -252,27 +252,6 @@ button {
   }
 }
 
-.conv-del {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  border: none;
-  background: none;
-  color: var(--text-faint);
-  font-size: 18px;
-  opacity: 0;
-  padding: 0 4px;
-}
-
-.conv:hover .conv-del {
-  opacity: 1;
-}
-
-.conv-del:hover {
-  color: var(--err);
-}
-
 .usage {
   border-top: 1px solid var(--border);
   padding: 10px 16px 4px;

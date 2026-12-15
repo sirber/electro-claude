@@ -392,23 +392,6 @@ class AppStore {
     this.emit();
   }
 
-  async deleteConversation(id: string): Promise<void> {
-    await api.deleteConversation(id);
-    const { [id]: _gone, ...rest } = this.states;
-    this.states = rest;
-    this.metas = this.metas.filter((m) => m.id !== id);
-    if (this.unread[id]) {
-      const { [id]: _gone2, ...others } = this.unread;
-      this.setUnread(others);
-    }
-    if (this.activeId === id) {
-      this.activeId = null;
-      if (this.metas[0]) await this.select(this.metas[0].id);
-      else this.newConversation();
-    }
-    this.emit();
-  }
-
   focusAgent(toolUseId: string): void {
     this.focus = { toolUseId, n: (this.focus?.n ?? 0) + 1 };
     this.emit();

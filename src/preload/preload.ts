@@ -23,7 +23,6 @@ const api = {
   listConversations: (): Promise<ConversationMeta[]> => ipcRenderer.invoke('store:list'),
   loadConversation: (id: string): Promise<Conversation | null> => ipcRenderer.invoke('store:load', id),
   saveConversation: (conv: Conversation): Promise<void> => ipcRenderer.invoke('store:save', conv),
-  deleteConversation: (id: string): Promise<void> => ipcRenderer.invoke('store:delete', id),
 
   listHistory: (): Promise<HistoryEntry[]> => ipcRenderer.invoke('history:list'),
   loadHistory: (file: string): Promise<{ messages: UiMessage[]; cwd: string; title: string } | null> =>
