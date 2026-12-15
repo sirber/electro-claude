@@ -6,6 +6,7 @@ Electro Claude is a desktop chat app for Claude. It uses Electron for the window
 
 - Streams the replies of Claude as Markdown, with code highlighting.
 - Shows each tool call (Bash, Read, Edit, Write and others) with its input and its result.
+- Shows the work of subagents (their messages and tool calls) in a panel in the card of the `Agent` call, live and in a session that you reopen. A subagent in the background shows what it does now. The button "N agents" under the prompt opens the agent map: the main agent with its model and context size, and each subagent with its status, time, tools and tokens.
 - Asks you before Claude uses a tool, unless the permission mode allows it. You can allow once, allow always, or refuse.
 - Answers the questions of Claude (`AskUserQuestion`) and approves plans (`ExitPlanMode`).
 - Lets you choose the model, the effort level, the permission mode and the working folder.

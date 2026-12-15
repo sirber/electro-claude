@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import type { CliDefaults, CommandInfo, ImageAttachment, ModelInfo, PermissionMode } from '../../shared/types';
 import { store, useApp } from '../store';
+import { AgentMap } from './AgentMap';
 
 const MODES: { value: PermissionMode; label: string }[] = [
   { value: 'default', label: 'Demander la permission' },
@@ -215,6 +216,7 @@ export function Composer({ id }: { id: string }) {
         >
           ▤ {shortPath(c.cwd, info?.home) || '…'}
         </button>
+        <AgentMap id={id} />
         <div className="spacer" />
         <select
           className="chip"

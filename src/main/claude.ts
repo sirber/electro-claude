@@ -105,6 +105,8 @@ export class ClaudeSession {
       '--output-format', 'stream-json',
       '--verbose',
       '--include-partial-messages',
+      // The CLI then sends the text, the thinking and the tool calls of subagents. Each message has the id of its `Agent` call in `parent_tool_use_id`.
+      '--forward-subagent-text',
       '--permission-prompt-tool', 'stdio',
       '--allow-dangerously-skip-permissions',
       '--permission-mode', o.launchMode ?? (o.permissionMode === 'cli' ? 'default' : o.permissionMode),

@@ -130,19 +130,18 @@ function localCommandOutput(content: string): string {
     .trim();
 }
 
-/** Convert a session transcript into the messages that the app shows. */
-export function loadHistory(file: string): { messages: UiMessage[]; cwd: string; title: string } | null {
-  const root = path.resolve(projectsDir());
-  const resolved = path.resolve(file);
-  if (!resolved.startsWith(root + path.sep) || !resolved.endsWith('.jsonl')) return null;
+interface Parsed {
+  messages: UiMessage[];
+  cwd: string;
+  aiTitle: string;
+  customTitle: string;
+}
 
-  let data: string;
-  try {
-    data = fs.readFileSync(resolved, 'utf8');
-  } catch {
-    return null;
-  }
-
+/**
+ * Convert the records of a transcript into messages. The transcript of a subagent has only records with
+ * `isSidechain`: `sidechain` keeps them, and leaves out its prompt, which is the input of the `Agent` call.
+ */
+function parseTranscript(data: string, sidechain: boolean): Parsed {
   const messages: UiMessage[] = [];
   const tools = new Map<string, Extract<Block, { type: 'tool' }>>();
   let cwd = '';
@@ -160,9 +159,8 @@ export function loadHistory(file: string): { messages: UiMessage[]; cwd: string;
     if (!cwd && typeof rec.cwd === 'string') cwd = rec.cwd;
     if (rec.type === 'custom-title' && rec.customTitle) customTitle = rec.customTitle;
     if (rec.type === 'ai-title' && rec.aiTitle) aiTitle = rec.aiTitle;
-    if (rec.isSidechain) continue;
+    if (rec.isSidechain && !sidechain) continue;
     const ts = Date.parse(rec.timestamp) || Date.now();
-
     if (rec.type === 'user') {
       const content = rec.message?.content;
       if (Array.isArray(content)) {
@@ -176,7 +174,7 @@ export function loadHistory(file: string): { messages: UiMessage[]; cwd: string;
           }
         }
       }
-      if (rec.isMeta) continue;
+      if (rec.isMeta || sidechain) continue;
       const raw = textOf(content);
       const command = /<command-name>([^<]+)<\/command-name>/.exec(raw);
       if (command) {
@@ -230,7 +228,70 @@ export function loadHistory(file: string): { messages: UiMessage[]; cwd: string;
   }
 
   for (const t of tools.values()) t.done = true;
-  return { messages: messages.filter((m) => m.blocks.length || m.images?.length), cwd, title: customTitle || aiTitle };
+  return { messages: messages.filter((m) => m.blocks.length || m.images?.length), cwd, aiTitle, customTitle };
+}
+
+const AGENT_META_RE = /^(agent-[A-Za-z0-9]+)\.meta\.json$/;
+
+/**
+ * Subagent transcripts are in `<session id>/subagents/agent-<id>.jsonl` beside the session file. The
+ * file `agent-<id>.meta.json` has the `toolUseId` of the `Agent` call that started the subagent.
+ */
+function readSubagents(sessionFile: string): Map<string, UiMessage[]> {
+  const out = new Map<string, UiMessage[]>();
+  const dir = path.join(sessionFile.slice(0, -'.jsonl'.length), 'subagents');
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    const m = AGENT_META_RE.exec(name);
+    if (!m) continue;
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+      if (typeof meta?.toolUseId !== 'string') continue;
+      const data = fs.readFileSync(path.join(dir, `${m[1]}.jsonl`), 'utf8');
+      out.set(meta.toolUseId, parseTranscript(data, true).messages);
+    } catch {
+      // A subagent file that is missing or damaged is left out.
+    }
+  }
+  return out;
+}
+
+/** Put the work of each subagent in the `children` of its `Agent` call. A subagent can start others. */
+function attachSubagents(messages: UiMessage[], subagents: Map<string, UiMessage[]>, depth = 0): void {
+  if (!subagents.size || depth > 5) return;
+  for (const m of messages) {
+    for (const b of m.blocks) {
+      if (b.type !== 'tool') continue;
+      const work = subagents.get(b.id);
+      if (work) {
+        b.children = work;
+        attachSubagents(work, subagents, depth + 1);
+      }
+    }
+  }
+}
+
+/** Convert a session transcript into the messages that the app shows. */
+export function loadHistory(file: string): { messages: UiMessage[]; cwd: string; title: string } | null {
+  const root = path.resolve(projectsDir());
+  const resolved = path.resolve(file);
+  if (!resolved.startsWith(root + path.sep) || !resolved.endsWith('.jsonl')) return null;
+
+  let data: string;
+  try {
+    data = fs.readFileSync(resolved, 'utf8');
+  } catch {
+    return null;
+  }
+
+  const { messages, cwd, aiTitle, customTitle } = parseTranscript(data, false);
+  attachSubagents(messages, readSubagents(resolved));
+  return { messages, cwd, title: customTitle || aiTitle };
 }
 
 /**

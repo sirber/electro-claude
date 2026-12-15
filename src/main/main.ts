@@ -6,7 +6,7 @@ import { ClaudeSession, claudeVersion, probeClaude, probeUsage, resolveClaudePat
 import { listHistory, loadHistory, watchHistory } from './history';
 import { cliDefaults, resolvePermissionMode } from './settings';
 import { Store } from './store';
-import { parseUsage } from '../shared/usage';
+import { parseContextUsage, parseUsage } from '../shared/usage';
 import type { AppInfo, Conversation, ImageAttachment, PermissionMode, PermissionResponse, SendPayload, Usage } from '../shared/types';
 
 const isDev = process.env.ELECTRO_DEV === '1';
@@ -146,6 +146,17 @@ function registerIpc(): void {
 
   ipcMain.handle('app:info', () => getAppInfo());
   ipcMain.handle('usage:get', () => getUsage());
+
+  // The context window of a conversation that has a running process. The CLI answers without a model turn.
+  ipcMain.handle('claude:contextUsage', async (_e, convId: string) => {
+    const s = sessions.get(convId);
+    if (!s?.alive) return null;
+    try {
+      return parseContextUsage(await s.request({ subtype: 'get_context_usage' }, 8000));
+    } catch {
+      return null;
+    }
+  });
 
   // The settings can change while the app runs, so they are read again on each call.
   ipcMain.handle('cli:defaults', async (_e, cwd: string, model: string) =>

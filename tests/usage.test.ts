@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { UsageLimit } from '../src/shared/types';
-import { parseUsage, percentUsed, severityLevel } from '../src/shared/usage';
+import { parseContextUsage, parseUsage, percentUsed, severityLevel } from '../src/shared/usage';
 
 // The shape of a real `get_usage` answer from a Max account, reduced to the fields that matter.
 const answer = {
@@ -109,5 +109,22 @@ describe('severityLevel', () => {
   test('a level for a limit that is almost reached gives the critical color', () => {
     expect(severityLevel('critical')).toBe('critical');
     expect(severityLevel('exceeded')).toBe('critical');
+  });
+});
+
+describe('parseContextUsage', () => {
+  // The fields that the CLI 2.1.347 gave to `get_context_usage` for a new conversation. The other fields are left out.
+  const answer = { categories: [], totalTokens: 25133, maxTokens: 1000000, percentage: 3, model: 'claude-opus-5-5' };
+
+  test('reads the total, the size of the window, the percent and the model', () => {
+    expect(parseContextUsage(answer)).toEqual({ totalTokens: 25133, maxTokens: 1000000, percentage: 3, model: 'claude-opus-5-5' });
+  });
+  test('computes the percent when the CLI does not give it', () => {
+    expect(parseContextUsage({ totalTokens: 250, maxTokens: 1000 })?.percentage).toBe(25);
+  });
+  test('is null without a total', () => {
+    expect(parseContextUsage({})).toBeNull();
+    expect(parseContextUsage(null)).toBeNull();
+    expect(parseContextUsage({ totalTokens: 'x' })).toBeNull();
   });
 });

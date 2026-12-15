@@ -14,6 +14,15 @@ export type Block =
       isError?: boolean;
       done: boolean;
       i?: number;
+      /**
+       * For a call to the `Agent` tool: what the subagent did, as messages. A tool call in these
+       * messages can be an `Agent` call too, with its own `children`.
+       */
+      children?: UiMessage[];
+      /** For an `Agent` call: true while the subagent works. A subagent in the background can work after the call returned. */
+      running?: boolean;
+      /** For an `Agent` call: what the subagent does now, from the progress events of the CLI. */
+      activity?: string;
     };
 
 export interface UiMessage {
@@ -130,4 +139,14 @@ export interface Usage {
   /** Empty when the account has no plan limits, for example with an API key. */
   limits: UsageLimit[];
   fetchedAt: number;
+}
+
+/** What the CLI says about the context window of a running conversation (`get_context_usage`). */
+export interface ContextUsage {
+  totalTokens: number;
+  maxTokens: number;
+  /** The part of the window that is used, from 0 to 100. */
+  percentage: number;
+  /** The model id that the CLI runs, for example "claude-opus-5-5". */
+  model?: string;
 }

@@ -121,7 +121,7 @@ export function PermissionCard({ convId, req }: { convId: string; req: Permissio
   return (
     <div className="perm">
       <div className="perm-title">
-        Claude veut utiliser <b>{toolLabel(req.toolName)}</b>
+        {req.agentId ? `Un sous-agent${req.agentDescription ? ` (${req.agentDescription})` : ''}` : 'Claude'} veut utiliser <b>{toolLabel(req.toolName)}</b>
       </div>
       <div className="perm-desc">{req.description || toolSummary(req.toolName, req.input)}</div>
       <div className="perm-input">

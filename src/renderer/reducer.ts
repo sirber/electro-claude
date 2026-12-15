@@ -7,6 +7,25 @@ export interface PermissionRequest {
   description?: string;
   suggestions?: any[];
   toolUseId?: string;
+  /** Set when a subagent asks. The main agent has no id. */
+  agentId?: string;
+  /** What the subagent was asked to do, when the app knows its id. */
+  agentDescription?: string;
+}
+
+/** One subagent of a conversation, from the `task_*` events of the CLI. */
+export interface AgentInfo {
+  toolUseId: string;
+  description?: string;
+  /** 1 for a subagent of the main agent, 2 for a subagent of a subagent, and so on. */
+  depth: number;
+  /** "running", then the final status of the CLI ("completed", "failed", "killed"). */
+  status: string;
+  startedAt: number;
+  endedAt?: number;
+  durationMs?: number;
+  tokens?: number;
+  toolUses?: number;
 }
 
 export interface ConvState {
@@ -20,6 +39,8 @@ export interface ConvState {
   permissions: PermissionRequest[];
   currentMsgId?: string;
   init?: any;
+  /** The subagents of this run, by agent id. The CLI announces each one with a `task_started` event. */
+  agents?: Record<string, AgentInfo>;
 }
 
 export const uid = (): string => crypto.randomUUID();
@@ -48,29 +69,61 @@ function ensureAssistant(conv: Conversation, id: string, streamed: boolean): Con
   return addMessage(conv, { id, role: 'assistant', blocks: [], ts: Date.now(), streamed });
 }
 
-function updateTool(conv: Conversation, toolId: string, fn: (b: Extract<Block, { type: 'tool' }>) => Block): Conversation {
-  for (let i = conv.messages.length - 1; i >= 0; i--) {
-    const m = conv.messages[i];
-    const j = m.blocks.findIndex((b) => b.type === 'tool' && b.id === toolId);
-    if (j >= 0) {
+type ToolBlock = Extract<Block, { type: 'tool' }>;
+
+/** Change the tool call with this id. It can be at the top of a message or inside the work of a subagent. */
+function mapTool(messages: UiMessage[], toolId: string, fn: (b: ToolBlock) => Block): UiMessage[] | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    for (let j = 0; j < m.blocks.length; j++) {
+      const b = m.blocks[j];
+      if (b.type !== 'tool') continue;
+      let next: Block | null = null;
+      if (b.id === toolId) next = fn(b);
+      else if (b.children) {
+        const inner = mapTool(b.children, toolId, fn);
+        if (inner) next = { ...b, children: inner };
+      }
+      if (!next) continue;
       const blocks = m.blocks.slice();
-      blocks[j] = fn(blocks[j] as Extract<Block, { type: 'tool' }>);
-      const messages = conv.messages.slice();
-      messages[i] = { ...m, blocks };
-      return { ...conv, messages };
+      blocks[j] = next;
+      const out = messages.slice();
+      out[i] = { ...m, blocks };
+      return out;
     }
   }
-  return conv;
+  return null;
 }
 
-function finishOpenTools(conv: Conversation): Conversation {
-  let changed = false;
-  const messages = conv.messages.map((m) => {
-    if (!m.blocks.some((b) => b.type === 'tool' && !b.done)) return m;
-    changed = true;
-    return { ...m, blocks: m.blocks.map((b) => (b.type === 'tool' && !b.done ? { ...b, done: true } : b)) };
+function updateTool(conv: Conversation, toolId: string, fn: (b: ToolBlock) => Block): Conversation {
+  const messages = mapTool(conv.messages, toolId, fn);
+  return messages ? { ...conv, messages } : conv;
+}
+
+function hasOpenTool(messages: UiMessage[]): boolean {
+  return messages.some((m) => m.blocks.some((b) => b.type === 'tool' && (!b.done || b.running || (b.children && hasOpenTool(b.children)))));
+}
+
+/**
+ * Mark the open tool calls as done. A subagent in the background keeps working after the `result` of the
+ * turn that started it, so it stays running unless `final` is true (the process ended).
+ */
+function closeTools(messages: UiMessage[], final: boolean): UiMessage[] {
+  return messages.map((m) => {
+    if (!hasOpenTool([m])) return m;
+    return {
+      ...m,
+      blocks: m.blocks.map((b) => {
+        if (b.type !== 'tool' || !(!b.done || b.running || b.children)) return b;
+        if (b.running && !final) return b.done ? b : { ...b, done: true };
+        return { ...b, done: true, running: b.running ? false : b.running, activity: undefined, children: b.children && closeTools(b.children, final) };
+      }),
+    };
   });
-  return changed ? { ...conv, messages } : conv;
+}
+
+function finishOpenTools(conv: Conversation, final = false): Conversation {
+  return hasOpenTool(conv.messages) ? { ...conv, messages: closeTools(conv.messages, final) } : conv;
 }
 
 export function toolResultText(content: any): string {
@@ -81,6 +134,73 @@ export function toolResultText(content: any): string {
       .join('\n');
   }
   return content == null ? '' : JSON.stringify(content, null, 2);
+}
+
+/** Add the content of one assistant record of a subagent to its messages. Records with the same message id are one message. */
+function addSubAssistant(children: UiMessage[], id: string, content: any[]): UiMessage[] {
+  const at = children.findIndex((m) => m.id === id);
+  const msg: UiMessage = at >= 0 ? children[at] : { id, role: 'assistant', blocks: [], ts: Date.now() };
+  let blocks = msg.blocks;
+  for (const c of content) {
+    if (c.type === 'tool_use' || c.type === 'server_tool_use') {
+      if (blocks.some((b) => b.type === 'tool' && b.id === c.id)) continue;
+      blocks = [...blocks, { type: 'tool', id: c.id, name: c.name, input: c.input, done: false }];
+    } else if (c.type === 'text' && c.text) {
+      blocks = [...blocks, { type: 'text', text: c.text }];
+    } else if (c.type === 'thinking' && c.thinking) {
+      blocks = [...blocks, { type: 'thinking', text: c.thinking }];
+    }
+  }
+  const next = { ...msg, blocks };
+  if (at < 0) return [...children, next];
+  const out = children.slice();
+  out[at] = next;
+  return out;
+}
+
+/**
+ * A message of a subagent, from `--forward-subagent-text`. It has the id of the `Agent` call in
+ * `parent_tool_use_id`. The work goes into the `children` of that call, and not into the main chat.
+ */
+function reduceSub(s: ConvState, m: any): ConvState {
+  const parent: string = m.parent_tool_use_id;
+  if (m.type === 'assistant') {
+    const msg = m.message ?? {};
+    const id: string = msg.id ?? uid();
+    const content: any[] = Array.isArray(msg.content) ? msg.content : [];
+    return { ...s, conv: updateTool(s.conv, parent, (b) => ({ ...b, children: addSubAssistant(b.children ?? [], id, content) })) };
+  }
+  // A user record of a subagent holds its prompt (already in the input of the call) and the results of its tools.
+  const content = m.message?.content;
+  if (!Array.isArray(content)) return s;
+  let conv = s.conv;
+  for (const c of content) {
+    if (c.type !== 'tool_result') continue;
+    conv = updateTool(conv, c.tool_use_id, (b) => ({ ...b, result: toolResultText(c.content), isError: !!c.is_error, done: true }));
+  }
+  return { ...s, conv };
+}
+
+/** The numbers of the `usage` field of a `task_progress` or `task_notification` event. */
+function usageOf(u: any): Partial<AgentInfo> {
+  const out: Partial<AgentInfo> = {};
+  if (typeof u?.total_tokens === 'number') out.tokens = u.total_tokens;
+  if (typeof u?.tool_uses === 'number') out.toolUses = u.tool_uses;
+  if (typeof u?.duration_ms === 'number') out.durationMs = u.duration_ms;
+  return out;
+}
+
+function patchAgent(agents: ConvState['agents'], taskId: string, patch: Partial<AgentInfo>): ConvState['agents'] {
+  const cur = agents?.[taskId];
+  return cur ? { ...agents, [taskId]: { ...cur, ...patch } } : agents;
+}
+
+/**
+ * A conversation that is saved while a subagent works has `running` and `activity` in its file. When the
+ * app opens it again, no process works on it, so these marks must go.
+ */
+export function clearRunning(messages: UiMessage[]): UiMessage[] {
+  return closeTools(messages, true);
 }
 
 function reduceStream(s: ConvState, ev: any): ConvState {
@@ -151,12 +271,13 @@ export function reduce(s: ConvState, m: any): ConvState {
       return { ...s, init: { ...s.init, ...m.response } };
 
     case '_exit': {
-      let conv = finishOpenTools(s.conv);
+      let conv = finishOpenTools(s.conv, true);
       if (!m.expected && m.code !== 0) {
         const why = m.stderr ? `\n\n${m.stderr}` : '';
         conv = addMessage(conv, newMessage('error', `Le processus Claude s'est arrêté (code ${m.code ?? m.signal}).${why}`));
       }
-      return { ...s, conv, alive: false, turns: 0, permissions: [], interrupted: false };
+      const agents = s.agents && Object.fromEntries(Object.entries(s.agents).map(([id, a]) => [id, a.status === 'running' ? { ...a, status: 'killed', endedAt: Date.now() } : a]));
+      return { ...s, conv, agents, alive: false, turns: 0, permissions: [], interrupted: false };
     }
 
     case '_raw':
@@ -169,6 +290,32 @@ export function reduce(s: ConvState, m: any): ConvState {
           conv: { ...s.conv, sessionId: m.session_id },
           init: { ...s.init, model: m.model, tools: m.tools, mcpServers: m.mcp_servers, slashCommands: m.slash_commands },
         };
+      }
+      // The CLI announces each subagent, then reports its progress and its end. The agent id of its
+      // messages and of its permission requests is the `task_id` of these events.
+      if (m.subtype === 'task_started' && m.tool_use_id) {
+        const info: AgentInfo = {
+          toolUseId: m.tool_use_id,
+          description: m.description,
+          depth: typeof m.spawn_depth === 'number' ? m.spawn_depth : 1,
+          status: 'running',
+          startedAt: Date.parse(m.written_at) || Date.now(),
+        };
+        return { ...s, agents: { ...s.agents, [m.task_id]: info }, conv: updateTool(s.conv, m.tool_use_id, (b) => ({ ...b, running: true })) };
+      }
+      if (m.subtype === 'task_progress' && m.tool_use_id) {
+        const activity = typeof m.description === 'string' ? m.description : undefined;
+        const agents = patchAgent(s.agents, m.task_id, { ...usageOf(m.usage) });
+        return { ...s, agents, conv: updateTool(s.conv, m.tool_use_id, (b) => ({ ...b, activity })) };
+      }
+      if ((m.subtype === 'task_updated' || m.subtype === 'task_notification') && m.task_id) {
+        const status: string | undefined = m.subtype === 'task_updated' ? m.patch?.status : m.status;
+        const toolId = m.tool_use_id ?? s.agents?.[m.task_id]?.toolUseId;
+        if (!status || status === 'running') return s;
+        const end = typeof m.patch?.end_time === 'number' ? m.patch.end_time : (s.agents?.[m.task_id]?.endedAt ?? Date.now());
+        const agents = patchAgent(s.agents, m.task_id, { status, endedAt: end, ...usageOf(m.usage) });
+        if (!toolId) return { ...s, agents };
+        return { ...s, agents, conv: updateTool(s.conv, toolId, (b) => ({ ...b, running: false, activity: undefined })) };
       }
       if (m.subtype === 'compact_boundary') {
         return { ...s, conv: addMessage(s.conv, newMessage('notice', 'Conversation compactée')) };
@@ -185,7 +332,7 @@ export function reduce(s: ConvState, m: any): ConvState {
       return reduceStream(s, m.event);
 
     case 'assistant': {
-      if (m.parent_tool_use_id) return s;
+      if (m.parent_tool_use_id) return reduceSub(s, m);
       const msg = m.message ?? {};
       const id: string = msg.id ?? uid();
       const known = s.conv.messages.find((x) => x.id === id);
@@ -208,7 +355,7 @@ export function reduce(s: ConvState, m: any): ConvState {
     }
 
     case 'user': {
-      if (m.parent_tool_use_id) return s;
+      if (m.parent_tool_use_id) return reduceSub(s, m);
       const content = m.message?.content;
       if (!Array.isArray(content)) return s;
       let conv = s.conv;
@@ -239,7 +386,9 @@ export function reduce(s: ConvState, m: any): ConvState {
       }
       // A message sent during a turn joins that turn, so one `result` can answer several
       // messages. The CLI is idle after a `result`, whatever the number of messages sent.
-      return { ...s, conv, turns: 0, interrupted: false, currentMsgId: undefined, permissions: [] };
+      // A subagent in the background can ask for a permission before the `result` of the turn that started
+      // it. Its request stays until the user answers, the CLI cancels it, or the process ends.
+      return { ...s, conv, turns: 0, interrupted: false, currentMsgId: undefined, permissions: s.permissions.filter((p) => p.agentId) };
     }
 
     case 'control_request': {
@@ -256,6 +405,8 @@ export function reduce(s: ConvState, m: any): ConvState {
             description: r.description,
             suggestions: r.permission_suggestions,
             toolUseId: r.tool_use_id,
+            agentId: r.agent_id,
+            agentDescription: r.agent_id ? s.agents?.[r.agent_id]?.description : undefined,
           },
         ],
       };

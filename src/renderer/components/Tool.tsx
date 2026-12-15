@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import type { Block } from '../../shared/types';
+import { useEffect, useRef, useState } from 'react';
+import type { Block, UiMessage } from '../../shared/types';
+import { useApp } from '../store';
+import { Markdown } from './Markdown';
 
 type ToolBlock = Extract<Block, { type: 'tool' }>;
 
@@ -125,11 +127,90 @@ function Output({ text, isError }: { text: string; isError?: boolean }) {
   );
 }
 
+const isAgent = (name: string) => name === 'Agent' || name === 'Task';
+
+/** A subagent ends with a call to this tool. Its `message` is the final report of the subagent. */
+const HANDBACK = 'SubagentHandback';
+
+/** The number of tool calls in the work of a subagent, with the calls of the subagents that it started. */
+function countTools(messages: UiMessage[]): number {
+  let n = 0;
+  for (const m of messages) {
+    for (const b of m.blocks) {
+      // The hand-back is the report of the subagent, not a tool that it used.
+      if (b.type === 'tool' && b.name !== HANDBACK) n += 1 + (b.children ? countTools(b.children) : 0);
+    }
+  }
+  return n;
+}
+
+/** What a subagent did: its text, its thinking and its tool calls. A subagent that started others shows them in the same way. */
+function SubagentWork({ messages }: { messages: UiMessage[] }) {
+  return (
+    <div className="sub-work">
+      {messages.map((m) =>
+        m.blocks.map((b, i) => {
+          if (b.type === 'text') return b.text ? <Markdown key={`${m.id}-${i}`} text={b.text} /> : null;
+          if (b.type === 'thinking') {
+            return b.text ? (
+              <details key={`${m.id}-${i}`} className="thinking">
+                <summary>Réflexion</summary>
+                <div className="thinking-text">{b.text}</div>
+              </details>
+            ) : null;
+          }
+          if (b.name === HANDBACK && typeof b.input?.message === 'string') {
+            return (
+              <div key={b.id} className="sub-report">
+                <div className="label">Rapport du sous-agent</div>
+                <Markdown text={b.input.message} />
+              </div>
+            );
+          }
+          return <ToolCard key={b.id} block={b} />;
+        }),
+      )}
+    </div>
+  );
+}
+
+/** The panel with the work of a subagent. It is closed at first, and a closed panel renders nothing. */
+function SubagentPanel({ block, messages, open, setOpen }: { block: ToolBlock; messages: UiMessage[]; open: boolean; setOpen: (open: boolean) => void }) {
+  const tools = countTools(messages);
+  return (
+    <div className="sub-panel">
+      <button className="sub-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className={`chev${open ? ' open' : ''}`}>›</span>
+        Travail du sous-agent{tools ? ` · ${tools} ${tools > 1 ? 'outils' : 'outil'}` : ''}
+        {block.running && <span className="spinner" />}
+      </button>
+      {open && <SubagentWork messages={messages} />}
+    </div>
+  );
+}
+
 export function ToolCard({ block }: { block: ToolBlock }) {
   const [open, setOpen] = useState(false);
-  const status = !block.done ? 'running' : block.isError ? 'error' : 'done';
+  const [workOpen, setWorkOpen] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  // The user picked this call in the agent map: open the card and its panel, and bring it into view.
+  const focus = useApp((s) => s.focus);
+  useEffect(() => {
+    if (!focus || focus.toolUseId !== block.id) return;
+    setOpen(true);
+    setWorkOpen(true);
+    setFlash(true);
+    root.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const t = setTimeout(() => setFlash(false), 1600);
+    return () => clearTimeout(t);
+  }, [focus, block.id]);
+  // A subagent in the background keeps working after its call returned.
+  const working = !block.done || block.running === true;
+  const status = working ? 'running' : block.isError ? 'error' : 'done';
+  const work = isAgent(block.name) ? block.children : undefined;
   return (
-    <div className={`tool ${status}`}>
+    <div ref={root} className={`tool ${status}${flash ? ' flash' : ''}`}>
       <button className="tool-head" onClick={() => setOpen(!open)}>
         <span className="tool-icon">{ICONS[block.name] ?? '⚙'}</span>
         <span className="tool-name">{toolLabel(block.name)}</span>
@@ -137,9 +218,11 @@ export function ToolCard({ block }: { block: ToolBlock }) {
         <span className="tool-status">{status === 'running' ? <span className="spinner" /> : status === 'error' ? '✕' : '✓'}</span>
         <span className={`chev${open ? ' open' : ''}`}>›</span>
       </button>
+      {isAgent(block.name) && working && block.activity && <div className="tool-activity">En cours : {block.activity}</div>}
       {open && (
         <div className="tool-body">
           <ToolInput name={block.name} input={block.input} partial={block.partial} />
+          {work && work.length > 0 && <SubagentPanel block={block} messages={work} open={workOpen} setOpen={setWorkOpen} />}
           {block.result != null && <Output text={block.result} isError={block.isError} />}
         </div>
       )}

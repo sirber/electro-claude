@@ -1,4 +1,4 @@
-import type { Usage, UsageLimit } from './types';
+import type { ContextUsage, Usage, UsageLimit } from './types';
 
 /**
  * Turn the answer of the CLI to a `get_usage` control request into the limits that the app shows.
@@ -50,4 +50,16 @@ export function severityLevel(severity: string): 'normal' | 'warning' | 'critica
   if (s === 'normal' || s === '') return 'normal';
   if (/crit|danger|error|exceed|reached|blocked/.test(s)) return 'critical';
   return 'warning';
+}
+
+/** Read the answer of the CLI to a `get_context_usage` control request. Null when it has no total. */
+export function parseContextUsage(response: any): ContextUsage | null {
+  if (typeof response?.totalTokens !== 'number' || !Number.isFinite(response.totalTokens)) return null;
+  const max = typeof response.maxTokens === 'number' && response.maxTokens > 0 ? response.maxTokens : 0;
+  return {
+    totalTokens: response.totalTokens,
+    maxTokens: max,
+    percentage: typeof response.percentage === 'number' ? response.percentage : max ? Math.round((response.totalTokens / max) * 100) : 0,
+    model: typeof response.model === 'string' ? response.model : undefined,
+  };
 }

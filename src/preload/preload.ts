@@ -10,11 +10,13 @@ import type {
   PermissionResponse,
   SendPayload,
   Usage,
+  ContextUsage,
 } from '../shared/types';
 
 const api = {
   getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke('app:info'),
   cliDefaults: (cwd: string, model: string): Promise<CliDefaults> => ipcRenderer.invoke('cli:defaults', cwd, model),
+  getContextUsage: (convId: string): Promise<ContextUsage | null> => ipcRenderer.invoke('claude:contextUsage', convId),
   getUsage: (): Promise<Usage> => ipcRenderer.invoke('usage:get'),
   setBadgeCount: (count: number): Promise<void> => ipcRenderer.invoke('app:badge', count),
 
