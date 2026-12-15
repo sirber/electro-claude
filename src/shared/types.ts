@@ -112,3 +112,22 @@ export interface HistoryEntry {
   prompts: number;
   updatedAt: number;
 }
+
+/** One plan limit that the CLI reports, for example the weekly limit of all models. */
+export interface UsageLimit {
+  /** "weekly_all", or "weekly_scoped:<model>" for the limit of one model. */
+  key: string;
+  label: string;
+  /** The part of the limit that is used, from 0 to 100. */
+  percent: number;
+  /** When the limit resets, as an ISO date. */
+  resetsAt?: string;
+  /** "normal", then warning levels when the limit is close. */
+  severity: string;
+}
+
+export interface Usage {
+  /** Empty when the account has no plan limits, for example with an API key. */
+  limits: UsageLimit[];
+  fetchedAt: number;
+}

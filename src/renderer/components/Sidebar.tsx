@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import type { ConversationMeta, HistoryEntry } from '../../shared/types';
+import type { ConversationMeta, HistoryEntry, UsageLimit } from '../../shared/types';
+import { percentLeft, severityLevel } from '../../shared/usage';
 import type { ConvState } from '../reducer';
 import { store, useApp } from '../store';
 
@@ -50,6 +51,51 @@ function dayGroup(ms: number): string {
   if (ms >= today - 7 * day) return '7 derniers jours';
   if (ms >= today - 30 * day) return '30 derniers jours';
   return 'Plus ancien';
+}
+
+function formatReset(iso?: string): string {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('fr-CA', { day: 'numeric', month: 'short', hour: 'numeric' });
+}
+
+function formatAge(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60000));
+  if (min < 60) return `${min} min`;
+  const h = Math.round(min / 60);
+  return h < 24 ? `${h} h` : `${Math.round(h / 24)} j`;
+}
+
+/** The part of each plan limit that is left. Hidden when the account has no plan limits. */
+function UsageBars() {
+  const usage = useApp((s) => s.usage);
+  const stale = useApp((s) => s.usageStale);
+  if (!usage || usage.limits.length === 0) return null;
+
+  const tip = (l: UsageLimit) => {
+    const parts = [`${Math.round(l.percent)} % utilisé`];
+    const reset = formatReset(l.resetsAt);
+    if (reset) parts.push(`réinitialisation le ${reset}`);
+    if (stale) parts.push(`mis à jour il y a ${formatAge(Date.now() - usage.fetchedAt)}`);
+    return parts.join(' · ');
+  };
+
+  return (
+    <div className="usage">
+      {usage.limits.map((l) => {
+        const left = percentLeft(l);
+        return (
+          <div key={l.key} className="usage-row" title={tip(l)}>
+            <span className="usage-label">{l.label}</span>
+            <div className="usage-bar" role="progressbar" aria-label={l.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={left}>
+              <div className={`usage-fill ${severityLevel(l.severity)}${stale ? ' stale' : ''}`} style={{ width: `${left}%` }} />
+            </div>
+            <span className="usage-percent">{left} %</span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export function Sidebar() {
@@ -177,6 +223,7 @@ export function Sidebar() {
           return row(item, header);
         })}
       </nav>
+      <UsageBars />
       <div className="sidebar-foot">
         {info?.error ? (
           <button className="foot-error" onClick={() => store.reloadInfo()} title="Réessayer">

@@ -18,6 +18,7 @@ The unit tests cover the pure logic (see "Unit tests"). Test everything else in 
 ## Work rules
 
 - Make each change on its own branch and open a pull request against `main`. Do not push to `main`.
+- When a pull request implements a GitHub issue, write `Closes #<number>` in its description, so that the issue closes when the pull request merges. If the pull request leaves a part of the issue undone, open a new issue for that part first.
 - When a change depends on an open pull request, stack it: make the branch from that pull request's branch and set it as the base.
 - Copilot reviews the pull requests. Reply to each review comment and resolve the thread after the fix is pushed.
 - The interface text is in French. Code, comments, commit messages and pull request text are in English.
@@ -43,7 +44,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 - Each line on stdin and stdout is one JSON object. The process stays open between turns.
 - A user message is `{"type":"user","message":{"role":"user","content":...}}`. Content is a string, or an array of `image` and `text` blocks.
 - The app sends `{"type":"control_request","request_id":...,"request":{"subtype":"initialize"}}` first. The answer has the models, the slash commands, the account and the current permission mode.
-- Other control requests from the app: `interrupt`, `set_model`, `set_permission_mode`.
+- Other control requests from the app: `interrupt`, `set_model`, `set_permission_mode`, `get_usage`.
+- `get_usage` gives the plan limits and costs no model turn. The answer has `rate_limits_available` and `rate_limits.limits`, a list of windows (`weekly_all`, and `weekly_scoped` with `scope.model.display_name`). Each window has `percent` (used), `resets_at` and `severity`. `src/shared/usage.ts` reads it. The sidebar shows the part that is left, and the app refreshes it every 10 minutes, on window focus and after each turn.
 - A permission question arrives as a `control_request` with subtype `can_use_tool`. Answer with `{"type":"control_response","response":{"subtype":"success","request_id":...,"response":{"behavior":"allow","updatedInput":...}}}`, or `"behavior":"deny"` with a `message`. `AskUserQuestion` gets its answers in `updatedInput.answers`.
 - Answer every other control request from the CLI with `"subtype":"error"`. A request without an answer blocks the turn.
 - `stream_event` lines carry the partial text. An event with a `parent_tool_use_id` belongs to a subagent. The app does not show those.

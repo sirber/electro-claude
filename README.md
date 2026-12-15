@@ -11,6 +11,7 @@ Electro Claude is a desktop chat app for Claude. It uses Electron for the window
 - Lets you choose the model, the effort level, the permission mode and the working folder.
 - Accepts images that you paste or drop into the message box.
 - Completes slash commands when you type `/`.
+- Shows the part of your plan limits that is left (all models, and each model that has its own limit) under the list of conversations. The numbers come from the CLI and cost no model turn.
 - Lists all Claude Code sessions of this computer in the sidebar, including the sessions that you started in the terminal. Click one to read it and continue it.
 
 ## Requirements

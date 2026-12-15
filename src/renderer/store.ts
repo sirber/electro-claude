@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Api } from '../preload/preload';
-import type { AppInfo, CliDefaults, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse } from '../shared/types';
+import type { AppInfo, CliDefaults, ConversationMeta, HistoryEntry, ImageAttachment, PermissionMode, PermissionResponse, Usage } from '../shared/types';
 import { newMessage, reduce, uid, type ConvState } from './reducer';
 
 declare global {
@@ -38,6 +38,10 @@ class AppStore {
   /** Conversations with new messages that you did not see: a turn ended, or the terminal added messages. */
   unread: Record<string, true> = loadUnread();
   info: AppInfo | null = null;
+  /** The plan limits. The last answer stays on screen while a refresh runs or fails. */
+  usage: Usage | null = null;
+  /** True when the last refresh failed, so `usage` is older than it should be. */
+  usageStale = false;
   ready = false;
 
   private listeners = new Set<() => void>();
@@ -65,9 +69,11 @@ class AppStore {
     this.refreshHistory();
     window.addEventListener('focus', () => {
       this.refreshHistory();
+      this.refreshUsage(30000);
       if (this.activeId) this.markSeen(this.activeId);
     });
     setInterval(() => this.refreshHistory(), 60000);
+    setInterval(() => this.refreshUsage(), 10 * 60000);
     if (this.metas[0]) await this.select(this.metas[0].id);
     else this.newConversation();
     this.emit();
@@ -78,6 +84,29 @@ class AppStore {
       if (st.draft && !st.conv.cwd) this.setState(id, { ...st, conv: { ...st.conv, cwd: this.info.home } });
     }
     this.emit();
+    this.refreshUsage();
+  }
+
+  private usageLoading = false;
+
+  /**
+   * Read the plan usage again, unless the last answer is younger than `minAgeMs`.
+   * The CLI answers without a model turn, so a refresh costs nothing on the plan.
+   */
+  async refreshUsage(minAgeMs = 0): Promise<void> {
+    if (this.usageLoading || this.info?.error) return;
+    if (this.usage && Date.now() - this.usage.fetchedAt < minAgeMs) return;
+    this.usageLoading = true;
+    try {
+      this.usage = await api.getUsage();
+      this.usageStale = false;
+    } catch {
+      // Keep the last values. The tooltip shows their age.
+      this.usageStale = true;
+    } finally {
+      this.usageLoading = false;
+      this.emit();
+    }
   }
 
   /**
@@ -105,6 +134,7 @@ class AppStore {
   async reloadInfo(): Promise<void> {
     this.info = await api.getAppInfo();
     this.emit();
+    this.refreshUsage();
   }
 
   private onEvent(convId: string, msg: any): void {
@@ -116,7 +146,10 @@ class AppStore {
     if (['result', '_exit'].includes(msg.type) || (msg.type === 'system' && msg.subtype === 'init')) {
       this.scheduleSave(convId);
     }
-    if (msg.type === 'result') setTimeout(() => this.refreshHistory(), 800);
+    if (msg.type === 'result') {
+      setTimeout(() => this.refreshHistory(), 800);
+      this.refreshUsage(5000);
+    }
     if (msg.type === 'result' || (msg.type === '_exit' && !msg.expected)) this.markChanged(convId);
     this.emit();
   }
