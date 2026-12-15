@@ -32,6 +32,14 @@ just dev
 
 If Bun blocks the Electron download during `bun install`, run `bun pm trust electron`.
 
+## Test
+
+```sh
+just test
+```
+
+The unit tests are in `tests/`. They run with `bun test`, use no account and no network, and never touch `~/.claude`. A pull request runs them on Linux (`.github/workflows/ci.yml`). A release runs them before it builds the binaries. See `AGENTS.md` for how to write a test and record a fixture.
+
 ## Build a binary
 
 | Command           | Output in `release/`                | Where it runs        |

@@ -9,10 +9,11 @@ This file is for coding agents that work on Electro Claude. It lists the facts a
 | `bun install`          | Installs the dependencies.                                              |
 | `just dev`             | Builds, starts Electron, and rebuilds when a file in `src/` changes.   |
 | `just typecheck`       | Runs `tsc --noEmit`. Run it before each commit.                         |
+| `just test`            | Runs the unit tests with `bun test`. Run it before each commit.        |
 | `just build`           | Bundles `src/` into `dist/` with `scripts/build.ts`.                   |
 | `just dist-linux`      | Makes the AppImage in `release/`.                                       |
 
-There are no unit tests. Test a change in the running app (see "Test in the app").
+The unit tests cover the pure logic (see "Unit tests"). Test everything else in the running app (see "Test in the app").
 
 ## Work rules
 
@@ -66,6 +67,21 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 - One assistant message can span several records with the same `message.id`. A `tool_result` is in a later `user` record and points to its `tool_use` by id.
 - The app watches `~/.claude/projects` (`watchHistory`). When the terminal adds messages to a conversation that is open in the app, the app shows them and stops its own idle process, so that the next message resumes the session with the terminal's turns.
 - The app never changes or deletes the transcript files.
+
+## Unit tests
+
+- The tests are in `tests/`, one file for each module: `reducer.test.ts`, `history.test.ts`, `settings.test.ts` and `store.test.ts`. They use `bun:test`. Run them with `just test`.
+- The CI workflow (`.github/workflows/ci.yml`) runs the type check and the tests on Linux for each pull request and each push to `main`. The release workflow runs them first, and the build jobs do not start when a test fails.
+- A test must not call the Claude API, and must not read or write `~/.claude` or `~/.config/Electro Claude`. Give the code under test a temporary folder: set `CLAUDE_CONFIG_DIR` with `setEnv`, and make folders with `tmpDir` (both in `tests/helpers.ts`). Call `cleanupTmp` in `afterEach`.
+- The fixtures are written in the test files, as the objects that the CLI sends or saves. When the CLI protocol changes, record a real run and copy the lines that matter. Remove the account data, the paths and the long tool results first:
+
+  ```sh
+  cd "$(mktemp -d)" && claude -p "say hi" --model haiku --verbose \
+    --output-format stream-json --include-partial-messages > events.jsonl
+  ```
+
+  A session file is `~/.claude/projects/<folder>/<session id>.jsonl`.
+- Add a test with each fix of a bug in the reducer, the history reader or the settings. Write the test first, and check that it fails without the fix.
 
 ## Test in the app
 
