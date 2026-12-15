@@ -34,14 +34,6 @@ type Item = {
   entry?: HistoryEntry;
 };
 
-function hiddenSessions(): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem('hiddenSessions') ?? '[]'));
-  } catch {
-    return new Set();
-  }
-}
-
 function dayGroup(ms: number): string {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -109,7 +101,6 @@ export function Sidebar() {
   const [query, setQuery] = useState('');
   // The folder filter lives in memory only. The app keeps no data of its own (#20).
   const [folder, setFolder] = useState('');
-  const [hidden, setHidden] = useState(hiddenSessions);
   const [opening, setOpening] = useState('');
 
   // App conversations and Claude Code sessions in one list. A session that the app already knows appears once.
@@ -123,11 +114,11 @@ export function Sidebar() {
       list.push({ key: m.id, title: m.title, cwd: m.cwd, updatedAt: Math.max(m.updatedAt, entry?.updatedAt ?? 0), meta: m, entry });
     }
     for (const e of history) {
-      if (known.has(e.sessionId) || hidden.has(e.sessionId)) continue;
+      if (known.has(e.sessionId)) continue;
       list.push({ key: e.sessionId, title: e.title, cwd: e.cwd, updatedAt: e.updatedAt, entry: e });
     }
     return list;
-  }, [metas, history, hidden]);
+  }, [metas, history]);
 
   // The list of folders comes from all the conversations, before the filters, so that it never empties itself.
   const folders = useMemo(() => folderOptions(all), [all]);
@@ -161,17 +152,6 @@ export function Sidebar() {
     if (item.meta) store.select(item.meta.id);
   };
 
-  const remove = (item: Item) => {
-    const note = item.entry ? '\n\nLe fichier de session de Claude Code reste sur le disque.' : '';
-    if (!confirm(`Retirer « ${item.title} » de la liste ?${note}`)) return;
-    if (item.entry) {
-      const next = new Set(hidden).add(item.entry.sessionId);
-      localStorage.setItem('hiddenSessions', JSON.stringify([...next]));
-      setHidden(next);
-    }
-    if (item.meta) store.deleteConversation(item.meta.id);
-  };
-
   // Conversations that need you go to the top, in the "À voir" section.
   const statuses = new Map(items.map((i) => [i.key, i.meta ? statusOf(states[i.meta.id], !!unread[i.meta.id]) : null]));
   const attention = items
@@ -200,16 +180,6 @@ export function Sidebar() {
             {status && status.kind !== 'running' && <span className={`conv-tag ${status.kind}`}>{status.label}</span>}
             {basename(item.cwd)}
           </div>
-          <button
-            className="conv-del"
-            title="Retirer de la liste"
-            onClick={(e) => {
-              e.stopPropagation();
-              remove(item);
-            }}
-          >
-            ×
-          </button>
         </div>
       </div>
     );
