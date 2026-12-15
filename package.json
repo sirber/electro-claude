@@ -28,7 +28,7 @@
     "remark-gfm": "^4.0.1",
     "typescript": "^7.0.2"
   },
-  "author": "sirber",
+  "author": "sirber <sirber83@gmail.com>",
   "homepage": "https://github.com/sirber/electro-claude",
   "build": {
     "appId": "com.github.sirber.electroclaude",
@@ -51,6 +51,18 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "category": "Development",
@@ -67,6 +79,14 @@
         }
       ],
       "icon": "build/icon.png"
+    },
+    "deb": {
+      "packageCategory": "devel",
+      "synopsis": "Desktop chat app for Claude Code"
+    },
+    "rpm": {
+      "packageCategory": "Development/Tools",
+      "synopsis": "Desktop chat app for Claude Code"
     },
     "portable": {
       "artifactName": "electro-claude-${version}-win-${arch}-portable.${ext}"

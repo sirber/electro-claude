@@ -31,7 +31,7 @@ typecheck:
 test:
     bun test
 
-# Linux: one AppImage file in release/
+# Linux: an AppImage, a .deb and a .rpm file in release/ (the .rpm needs rpmbuild)
 dist-linux: build
     {{builder}} --linux
 

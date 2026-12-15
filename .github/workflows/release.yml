@@ -115,6 +115,10 @@ jobs:
       - name: Type check
         run: just typecheck
 
+      - name: Install rpm (electron-builder calls rpmbuild for the .rpm)
+        if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
       - name: Package
         run: just dist-${{ matrix.target }}
         env:
@@ -127,6 +131,8 @@ jobs:
           name: electro-claude-${{ matrix.target }}
           path: |
             release/*.AppImage
+            release/*.deb
+            release/*.rpm
             release/*.exe
             release/*.dmg
           if-no-files-found: error
@@ -137,5 +143,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(release/*.AppImage release/*.exe release/*.dmg)
+          files=(release/*.AppImage release/*.deb release/*.rpm release/*.exe release/*.dmg)
           gh release upload "$TAG" "${files[@]}" --clobber

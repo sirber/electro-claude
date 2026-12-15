@@ -46,10 +46,19 @@ The unit tests are in `tests/`. They run with `bun test`, use no account and no 
 
 | Command           | Output in `release/`                | Where it runs        |
 | ----------------- | ----------------------------------- | -------------------- |
-| `just dist-linux` | One `.AppImage` file                | Linux                |
+| `just dist-linux` | `.AppImage`, `.deb` and `.rpm` files | Linux (the `.rpm` needs `rpmbuild`) |
 | `just dist-win`   | One portable `.exe` file            | Windows, or Linux with Wine |
 | `just dist-mac`   | `.dmg` for arm64 and x64            | macOS only           |
 | `just dist`       | The targets of the current system   | Any                  |
+
+On Linux, install a package like this:
+
+```
+sudo apt install ./electro-claude-<version>-linux-amd64.deb       # Debian, Ubuntu
+sudo dnf install ./electro-claude-<version>-linux-x86_64.rpm      # Fedora
+```
+
+To build the `.rpm` on Fedora, install `rpm-build` first (`sudo dnf install rpm-build`). On Debian or Ubuntu, install `rpm` (`sudo apt install rpm`).
 
 The binaries are not signed. On macOS, right-click the app and select Open the first time.
 
