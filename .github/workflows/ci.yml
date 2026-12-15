@@ -1,7 +1,8 @@
 name: CI
 
 # Checks each pull request and each push to main: types, unit tests and the bundle.
-# The tests run on the three systems that the app supports.
+# The tests are plain logic, so Linux is enough. The release workflow builds the app
+# on Linux, Windows and macOS.
 on:
   pull_request:
   push:
@@ -12,16 +13,8 @@ permissions:
 
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # Same runners as the release workflow. See the note about macOS there.
-        os: [ubuntu-latest, windows-latest, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
 

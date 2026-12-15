@@ -71,7 +71,7 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 ## Unit tests
 
 - The tests are in `tests/`, one file for each module: `reducer.test.ts`, `history.test.ts`, `settings.test.ts` and `store.test.ts`. They use `bun:test`. Run them with `just test`.
-- The CI workflow (`.github/workflows/ci.yml`) runs the type check and the tests on Linux, Windows and macOS for each pull request and each push to `main`. The release workflow runs them first, and the build jobs do not start when a test fails.
+- The CI workflow (`.github/workflows/ci.yml`) runs the type check and the tests on Linux for each pull request and each push to `main`. The release workflow runs them first, and the build jobs do not start when a test fails.
 - A test must not call the Claude API, and must not read or write `~/.claude` or `~/.config/Electro Claude`. Give the code under test a temporary folder: set `CLAUDE_CONFIG_DIR` with `setEnv`, and make folders with `tmpDir` (both in `tests/helpers.ts`). Call `cleanupTmp` in `afterEach`.
 - The fixtures are written in the test files, as the objects that the CLI sends or saves. When the CLI protocol changes, record a real run and copy the lines that matter. Remove the account data, the paths and the long tool results first:
 
