@@ -48,9 +48,21 @@ claude -p --input-format stream-json --output-format stream-json --verbose \
 - `get_usage` gives the plan limits and costs no model turn. The answer has `rate_limits_available` and `rate_limits.limits`, a list of windows (`weekly_all`, and `weekly_scoped` with `scope.model.display_name`). Each window has `percent` (used), `resets_at` and `severity`. `src/shared/usage.ts` reads it. The sidebar shows the part that is used (100 % means nothing is left), and the app refreshes it every 10 minutes, on window focus and after each turn.
 - A permission question arrives as a `control_request` with subtype `can_use_tool`. Answer with `{"type":"control_response","response":{"subtype":"success","request_id":...,"response":{"behavior":"allow","updatedInput":...}}}`, or `"behavior":"deny"` with a `message`. `AskUserQuestion` gets its answers in `updatedInput.answers`.
 - Answer every other control request from the CLI with `"subtype":"error"`. A request without an answer blocks the turn.
-- `stream_event` lines carry the partial text. An event with a `parent_tool_use_id` belongs to a subagent. The app does not show those.
+- `stream_event` lines carry the partial text. A `stream_event` with a `parent_tool_use_id` belongs to a subagent, and the app ignores it (the CLI sent none in the recorded runs).
 - The output of a local command, such as `/usage`, comes as an `assistant` message with `"model":"<synthetic>"`. Its text uses line breaks and aligned columns, so the app shows it as preformatted text, not Markdown.
 - A `result` line ends each turn. It has the cost and the duration.
+
+## Subagents
+
+All of this comes from real runs of CLI 2.1.347. The recordings are in `tests/fixtures/subagent/` (long texts cut).
+
+- The app starts the CLI with `--forward-subagent-text`. Then the `assistant` and `user` messages of a subagent come on stdout with `parent_tool_use_id` (the id of the `Agent` tool call) and `agent_id`. The reducer puts them in the `children` of that tool block, and not in the main chat. A subagent that starts another one gets the same treatment (not recorded yet, so only a hand-written test covers it).
+- The `user` message with a text is the prompt of the subagent. It is the `input.prompt` of the call, so the app drops it.
+- `system` events: `task_started` (`task_id` is the `agent_id`, with `tool_use_id` and `description`), `task_progress` (`description` is a short text such as `Reading <file>`, and `last_tool_name`), `task_updated` (`patch.status`) and `task_notification` (`status`). The reducer uses them for the `running` and `activity` fields of the `Agent` block.
+- In the app's mode, the CLI started the subagent in the background every time (`is_backgrounded: true`). The `Agent` call returns at once with a text that starts with "Async agent launched". The `result` of the main turn can come while the subagent still works, and its messages come after. A new turn starts when it ends. So `running` stays true after a `result`, and only `task_updated`, `task_notification` or the end of the process (`_exit`) clear it.
+- A `can_use_tool` request from a subagent has `agent_id` in the `request`. The main agent has none. The permission card says which subagent asks.
+- A subagent ends with a call to a tool named `SubagentHandback`. Its `input.message` is the final report, and the app shows it as text.
+- On disk, the transcript of a subagent is `<project>/<session id>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` beside it. The meta file has the `toolUseId` of the `Agent` call. `loadHistory` reads them. `watchHistory` does not watch these deeper files.
 
 ## Permission modes
 
