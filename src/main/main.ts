@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ClaudeSession, claudeVersion, probeClaude, probeUsage, resolveClaudePath } from './claude';
 import { listHistory, loadHistory, watchHistory } from './history';
-import { cliDefaults, resolvePermissionMode } from './settings';
+import { cliDefaults, promptSuggestionsEnabled, resolvePermissionMode } from './settings';
 import { Store } from './store';
 import { parseUsage } from '../shared/usage';
 import type { AppInfo, Conversation, ImageAttachment, PermissionMode, PermissionResponse, SendPayload, Usage } from '../shared/types';
@@ -192,7 +192,15 @@ function registerIpc(): void {
     if (!session) {
       const s: ClaudeSession = new ClaudeSession(
         bin,
-        { cwd: p.cwd, model: p.model, effort: p.effort, permissionMode: p.permissionMode, launchMode, resume: p.sessionId },
+        {
+          cwd: p.cwd,
+          model: p.model,
+          effort: p.effort,
+          permissionMode: p.permissionMode,
+          launchMode,
+          resume: p.sessionId,
+          promptSuggestions: promptSuggestionsEnabled(p.cwd),
+        },
         (msg) => emit(convId, msg),
         (info) => {
           // Ignore the exit of a process that a newer one replaced.

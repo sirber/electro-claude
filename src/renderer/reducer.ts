@@ -20,6 +20,8 @@ export interface ConvState {
   permissions: PermissionRequest[];
   currentMsgId?: string;
   init?: any;
+  /** The next prompt that the CLI predicts, after a turn. It is kept in memory only, and a new turn clears it. */
+  suggestion?: string;
 }
 
 export const uid = (): string => crypto.randomUUID();
@@ -87,7 +89,7 @@ function reduceStream(s: ConvState, ev: any): ConvState {
   switch (ev?.type) {
     case 'message_start': {
       const id = ev.message?.id ?? uid();
-      return { ...s, currentMsgId: id, conv: ensureAssistant(s.conv, id, true) };
+      return { ...s, currentMsgId: id, suggestion: undefined, conv: ensureAssistant(s.conv, id, true) };
     }
     case 'content_block_start': {
       if (!s.currentMsgId) return s;
@@ -259,6 +261,12 @@ export function reduce(s: ConvState, m: any): ConvState {
           },
         ],
       };
+    }
+
+    // With --prompt-suggestions, the CLI sends a predicted next prompt after each turn.
+    case 'prompt_suggestion': {
+      const text = typeof m.suggestion === 'string' ? m.suggestion.trim() : '';
+      return text ? { ...s, suggestion: text } : s;
     }
 
     case 'control_cancel_request':

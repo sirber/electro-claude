@@ -72,6 +72,8 @@ export interface SessionOptions {
   launchMode?: string;
   resume?: string;
   ephemeral?: boolean;
+  /** Ask the CLI for a predicted next prompt after each turn (`--prompt-suggestions`). */
+  promptSuggestions?: boolean;
 }
 
 type Pending = { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
@@ -113,6 +115,7 @@ export class ClaudeSession {
     if (o.effort) args.push('--effort', o.effort);
     if (o.resume) args.push('--resume', o.resume);
     if (o.ephemeral) args.push('--no-session-persistence');
+    if (o.promptSuggestions) args.push('--prompt-suggestions');
 
     const binDir = path.dirname(this.bin);
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: [binDir, process.env.PATH].filter(Boolean).join(path.delimiter) };

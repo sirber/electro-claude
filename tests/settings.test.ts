@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import path from 'node:path';
-import { cliDefaults, resolvePermissionMode } from '../src/main/settings';
+import { cliDefaults, promptSuggestionsEnabled, resolvePermissionMode } from '../src/main/settings';
 import type { ModelInfo } from '../src/shared/types';
 import { cleanupTmp, setEnv, tmpDir, writeJson } from './helpers';
 
@@ -137,5 +137,29 @@ describe('cliDefaults', () => {
   test('the mode follows the model that the conversation uses', () => {
     expect(cliDefaults(models, project, 'haiku').permissionMode).toBe('default');
     expect(cliDefaults(models, project, 'opus').permissionMode).toBe('auto');
+  });
+});
+
+describe('promptSuggestionsEnabled', () => {
+  test('is on without a setting', () => {
+    expect(promptSuggestionsEnabled(project)).toBe(true);
+  });
+
+  test('follows the promptSuggestionEnabled setting of the CLI', () => {
+    user({ promptSuggestionEnabled: false });
+    expect(promptSuggestionsEnabled(project)).toBe(false);
+    user({ promptSuggestionEnabled: true });
+    expect(promptSuggestionsEnabled(project)).toBe(true);
+  });
+
+  test('a later settings file wins', () => {
+    user({ promptSuggestionEnabled: true });
+    local({ promptSuggestionEnabled: false });
+    expect(promptSuggestionsEnabled(project)).toBe(false);
+  });
+
+  test('ignores a value that is not a boolean', () => {
+    user({ promptSuggestionEnabled: 'no' });
+    expect(promptSuggestionsEnabled(project)).toBe(true);
   });
 });

@@ -18,6 +18,7 @@ interface Merged {
   effortLevel?: string;
   effortByModel: Record<string, string>;
   defaultMode?: string;
+  promptSuggestionEnabled?: boolean;
 }
 
 /**
@@ -42,6 +43,7 @@ function mergedSettings(cwd: string): Merged {
     }
     const mode = s.permissions?.defaultMode;
     if (typeof mode === 'string' && MODES.has(mode)) out.defaultMode = mode;
+    if (typeof s.promptSuggestionEnabled === 'boolean') out.promptSuggestionEnabled = s.promptSuggestionEnabled;
   }
   return out;
 }
@@ -83,4 +85,12 @@ export function cliDefaults(models: ModelInfo[], cwd: string, model: string): Cl
     effortLevel: merged.effortLevel,
     permissionMode: resolveWith('cli', merged, model, models),
   };
+}
+
+/**
+ * Whether to ask the CLI for prompt suggestions. The Claude Code setting `promptSuggestionEnabled`
+ * decides, so that the app does what the terminal does. Without the setting, the suggestions are on.
+ */
+export function promptSuggestionsEnabled(cwd: string): boolean {
+  return mergedSettings(cwd).promptSuggestionEnabled !== false;
 }

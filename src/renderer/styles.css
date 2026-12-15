@@ -898,6 +898,19 @@ pre.diff + pre.diff {
   color: var(--text-faint);
 }
 
+.suggest-hint {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
 .composer-bar {
   display: flex;
   align-items: center;

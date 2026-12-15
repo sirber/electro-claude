@@ -35,6 +35,8 @@ export function Composer({ id }: { id: string }) {
   const [images, setImages] = useState<ImageAttachment[]>([]);
   const [menuIndex, setMenuIndex] = useState(0);
   const [cli, setCli] = useState<CliDefaults | null>(null);
+  // The suggestion that the user hid with Escape.
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
 
   // What the CLI uses for this conversation's folder and model. Read again when the window gets the focus,
@@ -81,9 +83,17 @@ export function Composer({ id }: { id: string }) {
       .slice(0, 8);
   }, [slash?.[1], commands]);
 
+  // A new turn makes the hidden suggestion visible again for the next suggestion.
+  const working = (st?.turns ?? 0) > 0;
+  useEffect(() => {
+    if (working) setDismissed(null);
+  }, [working]);
+
   if (!st) return null;
   const c = st.conv;
   const busy = st.turns > 0;
+  // The gray suggestion shows only when the box is empty and Claude waits for the user.
+  const suggestion = st.suggestion && st.suggestion !== dismissed && !busy && !text && !images.length && !st.permissions.length ? st.suggestion : '';
   const models: ModelInfo[] = info?.models?.length ? info.models : [{ value: 'default', displayName: 'Par défaut' }];
   const others = models.filter((m) => m.value !== 'default');
 
@@ -120,6 +130,17 @@ export function Composer({ id }: { id: string }) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestion) {
+      if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        setText(suggestion);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setDismissed(suggestion);
+        return;
+      }
+    }
     if (matches.length) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -198,7 +219,7 @@ export function Composer({ id }: { id: string }) {
         ref={ta}
         rows={1}
         value={text}
-        placeholder={busy ? 'Claude travaille… Vous pouvez ajouter un message.' : 'Écrivez à Claude…  ( / pour les commandes )'}
+        placeholder={suggestion || (busy ? 'Claude travaille… Vous pouvez ajouter un message.' : 'Écrivez à Claude…  ( / pour les commandes )')}
         onChange={(e) => {
           setText(e.target.value);
           setMenuIndex(0);
@@ -206,6 +227,11 @@ export function Composer({ id }: { id: string }) {
         onKeyDown={onKeyDown}
         onPaste={onPaste}
       />
+      {suggestion && (
+        <span className="suggest-hint" title="Tab pour accepter, Échap pour cacher">
+          Tab
+        </span>
+      )}
       <div className="composer-bar">
         <button
           className="chip"

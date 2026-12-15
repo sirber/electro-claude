@@ -335,7 +335,7 @@ class AppStore {
     const user = newMessage('user', text, {
       images: images.length ? images.map((i) => `data:${i.mediaType};base64,${i.data}`) : undefined,
     });
-    this.setState(id, { ...st, draft: false, external: false, turns: st.turns + 1, conv: { ...c, title, messages: [...c.messages, user] } });
+    this.setState(id, { ...st, draft: false, external: false, suggestion: undefined, turns: st.turns + 1, conv: { ...c, title, messages: [...c.messages, user] } });
     this.scheduleSave(id, 0);
     this.emit();
     try {

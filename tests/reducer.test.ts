@@ -308,6 +308,36 @@ describe('permission requests', () => {
   });
 });
 
+describe('prompt suggestions', () => {
+  test('a prompt_suggestion message stores the text', () => {
+    const s = reduce(emptyState({ turns: 0 }), { type: 'prompt_suggestion', suggestion: '  Add a test for this  ', uuid: 'u', session_id: 's' });
+    expect(s.suggestion).toBe('Add a test for this');
+  });
+
+  test('an empty or invalid suggestion changes nothing', () => {
+    const s = emptyState({ suggestion: 'keep me' });
+    expect(reduce(s, { type: 'prompt_suggestion', suggestion: '   ' })).toBe(s);
+    expect(reduce(s, { type: 'prompt_suggestion', suggestion: 42 })).toBe(s);
+    expect(reduce(s, { type: 'prompt_suggestion' })).toBe(s);
+  });
+
+  test('a newer suggestion replaces the older one', () => {
+    const s = run([{ type: 'prompt_suggestion', suggestion: 'one' }, { type: 'prompt_suggestion', suggestion: 'two' }]);
+    expect(s.suggestion).toBe('two');
+  });
+
+  test('the suggestion stays after the result of the turn', () => {
+    const s = run([{ type: 'result', subtype: 'success' }, { type: 'prompt_suggestion', suggestion: 'next' }]);
+    expect(s.suggestion).toBe('next');
+    expect(reduce(s, { type: 'result', subtype: 'success' }).suggestion).toBe('next');
+  });
+
+  test('a new turn clears the suggestion', () => {
+    const s = run([stream({ type: 'message_start', message: { id: 'm2' } })], emptyState({ suggestion: 'old' }));
+    expect(s.suggestion).toBeUndefined();
+  });
+});
+
 describe('toolResultText', () => {
   test('keeps a string', () => expect(toolResultText('ok')).toBe('ok'));
   test('joins text blocks and names images', () => {
