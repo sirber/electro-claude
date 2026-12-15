@@ -1353,6 +1353,23 @@ select.chip {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
+.side-folder {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: inherit;
+  border-radius: 9px;
+  padding: 6px 8px;
+  font-size: 13px;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.side-folder:focus {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
 .side-empty {
   font-size: 13px;
   color: var(--text-faint);

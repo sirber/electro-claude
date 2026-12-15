@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ConversationMeta, HistoryEntry, UsageLimit } from '../../shared/types';
 import { percentUsed, severityLevel } from '../../shared/usage';
 import type { ConvState } from '../reducer';
+import { folderOptions } from '../folders';
 import { store, useApp } from '../store';
 
 /** What a conversation needs from you. "input": it waits for an answer. "unread": it has new messages. */
@@ -106,11 +107,13 @@ export function Sidebar() {
   const info = useApp((s) => s.info);
   const unread = useApp((s) => s.unread);
   const [query, setQuery] = useState('');
+  // The folder filter lives in memory only. The app keeps no data of its own (#20).
+  const [folder, setFolder] = useState('');
   const [hidden, setHidden] = useState(hiddenSessions);
   const [opening, setOpening] = useState('');
 
   // App conversations and Claude Code sessions in one list. A session that the app already knows appears once.
-  const items = useMemo(() => {
+  const all = useMemo(() => {
     const bySession = new Map(history.map((e) => [e.sessionId, e]));
     const list: Item[] = [];
     const known = new Set<string>();
@@ -123,11 +126,21 @@ export function Sidebar() {
       if (known.has(e.sessionId) || hidden.has(e.sessionId)) continue;
       list.push({ key: e.sessionId, title: e.title, cwd: e.cwd, updatedAt: e.updatedAt, entry: e });
     }
+    return list;
+  }, [metas, history, hidden]);
+
+  // The list of folders comes from all the conversations, before the filters, so that it never empties itself.
+  const folders = useMemo(() => folderOptions(all), [all]);
+  // A folder that has no conversation any more goes back to "Tous les dossiers".
+  const selected = folders.some((f) => f.cwd === folder) ? folder : '';
+
+  const items = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return list
+    return all
+      .filter((i) => !selected || i.cwd === selected)
       .filter((i) => !q || i.title.toLowerCase().includes(q) || i.cwd.toLowerCase().includes(q) || i.entry?.firstPrompt.toLowerCase().includes(q))
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [metas, history, hidden, query]);
+  }, [all, selected, query]);
 
   const open = async (item: Item) => {
     const st = item.meta ? states[item.meta.id] : undefined;
@@ -212,9 +225,17 @@ export function Sidebar() {
           <span>+</span> Nouvelle conversation
         </button>
         <input className="side-search" placeholder="Rechercher…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select className="side-folder" aria-label="Filtrer par dossier" value={selected} title={selected || 'Tous les dossiers'} onChange={(e) => setFolder(e.target.value)}>
+          <option value="">Tous les dossiers</option>
+          {folders.map((f) => (
+            <option key={f.cwd} value={f.cwd} title={f.cwd}>
+              {f.label} ({f.count})
+            </option>
+          ))}
+        </select>
       </div>
       <nav className="conv-list">
-        {items.length === 0 && <div className="side-empty">{query ? 'Aucun résultat.' : 'Aucune conversation.'}</div>}
+        {items.length === 0 && <div className="side-empty">{query || selected ? 'Aucun résultat.' : 'Aucune conversation.'}</div>}
         {attention.map((item, i) => row(item, i === 0 ? 'À voir' : null))}
         {others.map((item) => {
           const group = dayGroup(item.updatedAt);
