@@ -219,6 +219,28 @@ export class ClaudeSession {
   }
 }
 
+/**
+ * Start a short session without a prompt and ask it for the plan usage.
+ * `get_usage` is a control request: it costs no model turn.
+ */
+export function probeUsage(bin: string): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const session = new ClaudeSession(
+      bin,
+      { cwd: os.homedir(), permissionMode: 'default', ephemeral: true },
+      () => {},
+      ({ code, stderr, expected }) => {
+        if (!expected) reject(new Error(stderr || `claude exited with code ${code}`));
+      },
+    );
+    session.start();
+    session.ready
+      .then(() => session.request({ subtype: 'get_usage' }, 20000))
+      .then(resolve, reject)
+      .finally(() => session.kill());
+  });
+}
+
 /** Start a short session without a prompt, to read the models, commands and account. */
 export function probeClaude(bin: string): Promise<any> {
   return new Promise((resolve, reject) => {

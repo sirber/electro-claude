@@ -2,11 +2,12 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electro
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ClaudeSession, claudeVersion, probeClaude, resolveClaudePath } from './claude';
+import { ClaudeSession, claudeVersion, probeClaude, probeUsage, resolveClaudePath } from './claude';
 import { listHistory, loadHistory, watchHistory } from './history';
 import { cliDefaults, resolvePermissionMode } from './settings';
 import { Store } from './store';
-import type { AppInfo, Conversation, ImageAttachment, PermissionMode, PermissionResponse, SendPayload } from '../shared/types';
+import { parseUsage } from '../shared/usage';
+import type { AppInfo, Conversation, ImageAttachment, PermissionMode, PermissionResponse, SendPayload, Usage } from '../shared/types';
 
 const isDev = process.env.ELECTRO_DEV === '1';
 let win: BrowserWindow | null = null;
@@ -104,6 +105,31 @@ function getAppInfo(): Promise<AppInfo> {
   return infoPromise;
 }
 
+let usageRequest: Promise<Usage> | null = null;
+
+/**
+ * The plan usage, from the `get_usage` control request of the CLI. It asks a running process if there
+ * is one, else it starts a short process. Only one request runs at a time: a second call gets the same answer.
+ */
+function getUsage(): Promise<Usage> {
+  if (!usageRequest) {
+    usageRequest = (async () => {
+      let response: any;
+      const live = [...sessions.values()].find((s) => s.alive);
+      if (live) response = await live.request({ subtype: 'get_usage' }, 8000).catch(() => undefined);
+      if (!response) {
+        const bin = await resolveClaudePath();
+        if (!bin) throw new Error('Claude CLI introuvable.');
+        response = await probeUsage(bin);
+      }
+      return parseUsage(response);
+    })().finally(() => {
+      usageRequest = null;
+    });
+  }
+  return usageRequest;
+}
+
 function buildContent(text: string, images: ImageAttachment[]): string | any[] {
   if (!images.length) return text;
   return [
@@ -119,6 +145,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('app:info', () => getAppInfo());
+  ipcMain.handle('usage:get', () => getUsage());
 
   // The settings can change while the app runs, so they are read again on each call.
   ipcMain.handle('cli:defaults', async (_e, cwd: string, model: string) =>
