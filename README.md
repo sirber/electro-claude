@@ -2,6 +2,8 @@
 
 Electro Claude is a desktop chat app for Claude. It uses Electron for the window, React for the interface, and Bun to install, bundle and run the scripts. The app does not call the Claude API directly. It starts the Claude Code CLI (`claude`) and talks to it in stream-json mode, so it uses your Claude Code login, settings, skills, MCP servers and `CLAUDE.md` files.
 
+![The Electro Claude window with a new, empty conversation](docs/screenshot.png)
+
 ## What it does
 
 - Streams the replies of Claude as Markdown, with code highlighting.
